@@ -1,7 +1,7 @@
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { encode, decode, pack, unpack, simplify } from '../src/codec.js'
+import { encode, encodeWithin, decode, pack, unpack, simplify } from '../src/codec.js'
 import { Field } from '../src/field.js'
 import { TREASURES } from '../src/loot.js'
 import { handGlyph } from '../src/hand.js'
@@ -91,4 +91,15 @@ test('代写按选定的位置和大小落笔', async () => {
   assert.ok(Math.abs((c + d) / 2 - 300 - (a + b) / 4) <= 2)
   assert.ok(Math.abs((d - c) - (b - a) / 2) <= 3)
   assert.ok(b - a <= l.w * 100 + 5 && l.w <= 10 + 1e-6 && l.d <= 6 + 1e-6)
+})
+
+test('雪地太满时链接不超过上限，从最早的笔画开始略去', async () => {
+  const wild = i => ({ tool: 'stick', p: Array.from({ length: 120 }, (_, k) => Math.round(Math.sin(k * 12.9898 + i * 78.233) * 800)) })
+  const events = [{ fig: 'duck', x: 10, z: 20, r: 3 }, ...Array.from({ length: 3500 }, (_, i) => (i < 3100 ? { tool: 'twig', p: [i % 900, 5] } : wild(i)))]
+  const { text, lost } = await encodeWithin({ sky: 1, weather: 0, events }, 8000), back = await decode(text)
+  assert.ok(text.length <= 8000 && text.length > 6000)
+  assert.equal(back.events.length, events.length - lost)
+  assert.deepEqual(back.events[0], events[0])
+  assert.deepEqual(back.events.at(-1), events.at(-1))
+  assert.equal((await encodeWithin(letter, 8000)).lost, 0)
 })

@@ -26,14 +26,14 @@ export function simplify(p, tol = 1.3) {
   return out
 }
 
-export function pack({ events, sky, weather }) {
+export function pack({ events, sky, weather }, tol) {
   const b = [VERSION, sky, weather]
   const u = v => { while (v > 127) { b.push((v & 127) | 128); v >>>= 7 } b.push(v) }
   const s = v => u(v < 0 ? -v * 2 - 1 : v * 2)
   u(events.length)
   for (const e of events) {
     if (e.fig) { b.push(32 + FIGURES.indexOf(e.fig)); s(e.x); s(e.z); b.push(e.r & 255); continue }
-    const p = simplify(e.p)
+    const p = simplify(e.p, tol)
     b.push(STROKES.indexOf(e.tool)); u(p.length / 2)
     for (let i = 0, x = 0, z = 0; i < p.length; i += 2) { s(p[i] - x); s(p[i + 1] - z); x = p[i]; z = p[i + 1] }
   }
@@ -81,11 +81,28 @@ async function pipe(bytes, stream) {
   return out
 }
 
-export async function encode(letter) {
-  const z = await pipe(pack(letter), new CompressionStream('deflate-raw'))
+export async function encode(letter, tol) {
+  const z = await pipe(pack(letter, tol), new CompressionStream('deflate-raw'))
   let s = ''
   for (const c of z) s += String.fromCharCode(c)
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+// 控制在 max 个字符内：先把线条化简得粗一些，仍放不下就从最早的笔画开始略去，摆件与雪球最后才动
+export async function encodeWithin(letter, max) {
+  const { events } = letter, light = e => !e.fig && e.tool !== 'ball'
+  const order = [...events.filter(light), ...events.filter(e => !light(e))]
+  const attempt = async (lost, tol) => {
+    const cut = new Set(order.slice(0, lost)), left = events.filter(e => !cut.has(e))
+    if (left.length > MAX_EVENTS || left.reduce((n, e) => n + (e.p?.length || 0) / 2, 0) > MAX_POINTS) return null
+    const text = await encode({ ...letter, events: left }, tol)
+    return text.length <= max ? { text, lost } : null
+  }
+  const whole = await attempt(0) || await attempt(0, 2.6)
+  if (whole) return whole
+  let lo = 0, hi = events.length, best = await attempt(hi, 2.6)
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1, r = await attempt(mid, 2.6); if (r) { hi = mid; best = r } else lo = mid }
+  return best
 }
 
 export async function decode(str) {

@@ -5,7 +5,7 @@ import { Visitors } from './visitors.js'
 import { Sound } from './sound.js'
 import { icon } from './icons.js'
 import { layout, ink } from './glyph.js'
-import { encode, decode } from './codec.js'
+import { encode, encodeWithin, decode } from './codec.js'
 import { develop, drawCard, fromFile, loadImage } from './polaroid.js'
 import { TREASURES, poke } from './loot.js'
 import { HAND, loadHand } from './fonts.js'
@@ -244,11 +244,12 @@ function overBall(e) {
   return o
 }
 
+const side = x => clamp(x / (stage.area().w / 2 || 1), 1) // 画面左右，供声像使用
 function trail(x, z, min) {
   const p = pen.s.ev.p, d = Math.hypot(x - p.at(-2) / 100, z - p.at(-1) / 100)
   if (d < min) return
   world.move(pen.s, int(x), int(z))
-  sound.crunch(d, tool)
+  sound.rub(d, tool, pen.s.pen.steps, side(x))
   if (Math.random() < .5) stage.puff(x, z, tool === 'broom' ? 5 : 2, tool === 'broom' ? 1.3 : .7)
 }
 
@@ -279,7 +280,7 @@ function lift(e) {
   if (pointer && !pen.s.over) trail(pointer.x - pen.dx, pointer.z - pen.dz, .02)
   world.end(pen.s)
   if (pen.s.mesh) { shown.placed = pointer; shown.hide = .4 }
-  if (pen.s.ev.p.length === 2) { sound.crunch(.4, tool); stage.puff(pen.x, pen.z, 5) }
+  if (pen.s.ev.p.length === 2) { sound.dab(tool, side(pen.x)); stage.puff(pen.x, pen.z, 5) }
   pen = null
 }
 canvas.addEventListener('pointerup', lift)
@@ -374,17 +375,19 @@ async function send() {
   const all = world.live().filter(e => !e.v), ev = all.filter(e => e.fig !== 'card')
   if (!ev.length) return toast('先在雪上写点什么')
   // 剪贴板写入必须在点击手势内发起，因此把编码过程作为 Promise 交给它
-  const url = encode({ events: ev, sky, weather }).then(s => `${location.origin}${location.pathname}#${s}`)
+  const base = `${location.origin}${location.pathname}#`
+  let lost = 0
+  const url = encodeWithin({ events: ev, sky, weather }, 8000 - base.length).then(r => { lost = r.lost; return base + r.text })
   try {
     if (navigator.clipboard?.write && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': url.then(u => new Blob([u], { type: 'text/plain' })) })])
     else await navigator.clipboard.writeText(await url)
-    toast(ev.length < all.length ? '链接已复制，相片留在你这里' : '链接已复制，对方会看到你一笔笔写下', 3200)
+    toast(lost ? `链接已复制；雪地太满，略去了最早的 ${lost} 笔` : ev.length < all.length ? '链接已复制，相片留在你这里' : '链接已复制，对方会看到你一笔笔写下', 3200)
   } catch { // 剪贴板不可用时，把链接选中供手动复制
     const box = $('#link'), input = box.querySelector('input')
     input.value = await url
     if (!box.open) box.showModal()
     input.focus(); input.select()
-    toast('复制这个链接发给对方', 3200)
+    toast(lost ? `复制这个链接；雪地太满，略去了最早的 ${lost} 笔` : '复制这个链接发给对方', 3200)
   }
 }
 
@@ -535,7 +538,7 @@ function frame(now) {
 }
 function update(dt) {
   if (!pen) idle += dt
-  if (player.on) { const at = player.tick(dt); if (at?.down) sound.crunch(at.len * 2, at.tool) }
+  if (player.on) { const at = player.tick(dt); if (at?.down) sound.rub(at.len, at.tool, player.s?.pen.steps, side(at.x)) }
   world.tick(dt, weather)
   if (!calm) visitors.tick(dt, stage.area().w / 2 + .8, pointer, idle)
   sound.tick(weather, stage.night)

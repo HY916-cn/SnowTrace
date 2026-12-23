@@ -1,70 +1,167 @@
-// 全部声音实时合成：踩雪、风、八音盒、烟花。
-const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19]
+// 全部声音由代码合成：素材见 dsp.js，乐曲见 music.js。
+import { room } from './dsp.js'
+import { Music } from './music.js'
+
+const LEVEL = .9, SONG = .4
+const FEET = ['boot', 'dog', 'cat', 'goose']
+// 连续摩擦声：音量，以及静止与快速移动时的亮度（低通频率）
+const RUB = { stick: [.5, 1500, 5200], broom: [.4, 2400, 7600], ball: [.46, 500, 1900] }
+const pick = list => list[Math.random() * list.length | 0]
+
+const parts = [] // 后台算好的素材，末尾的 null 表示已齐
+let arrive = null
+const worker = new Worker(new URL('./dsp-worker.js', import.meta.url), { type: 'module' })
+worker.onmessage = e => { parts.push(e.data); arrive?.(); if (!e.data) worker.terminate() }
 
 export class Sound {
   on = true
-  start() {
+  start(ac) {
     if (this.ac) { this.ac.resume(); return }
-    const ac = this.ac = new AudioContext()
-    this.out = ac.createGain(); this.out.gain.value = this.on ? .9 : 0
-    this.tap = ac.createMediaStreamDestination()
-    this.out.connect(ac.destination); this.out.connect(this.tap)
-    const b = this.noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0)
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-    const w = ac.createBufferSource(), f = ac.createBiquadFilter()
-    this.wind = ac.createGain(); this.wind.gain.value = 0
-    w.buffer = b; w.loop = true; f.type = 'lowpass'; f.frequency.value = 420
-    w.connect(f).connect(this.wind).connect(this.out); w.start()
-    this.next = ac.currentTime + 3; this.deg = 4; this.acc = 0
-  }
-  toggle() { this.on = !this.on; if (this.ac) this.out.gain.setTargetAtTime(this.on ? .9 : 0, this.ac.currentTime, .05); return this.on }
+    ac = this.ac = ac || new AudioContext()
+    const gain = (v, to) => { const g = ac.createGain(); g.gain.value = v; if (to) g.connect(to); return g }
+    this.out = gain(this.on ? LEVEL : 0, ac.destination)
+    this.tap = ac.createMediaStreamDestination?.()
+    if (this.tap) this.out.connect(this.tap)
+    const glue = ac.createDynamicsCompressor()
+    Object.entries({ threshold: -16, knee: 12, ratio: 3, attack: .006, release: .22 }).forEach(([k, v]) => (glue[k].value = v))
+    glue.connect(this.out)
+    this.fx = gain(1, glue); this.song = gain(SONG, glue)
+    const hall = ac.createConvolver()
+    hall.buffer = this.buffer([room(ac.sampleRate), room(ac.sampleRate)])
+    hall.connect(gain(.75, glue))
+    this.hall = gain(1, hall); this.songHall = gain(.55, hall); this.song.connect(this.songHall)
 
-  burst(freq, q, dur, gain, type = 'bandpass', to = freq) {
-    if (!this.ac) return
-    const { ac } = this, t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain()
-    s.buffer = this.noise; f.type = type; f.Q.value = q
-    f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(to, t + dur)
-    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur)
-    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 1.5, dur)
+    this.shots = {}; this.rubs = {}; this.strings = { piano: [], glass: [] }
+    // 风分两层：低沉的底和飘忽的哨声
+    this.wind = [['lowpass', 380, .2], ['bandpass', 850, 1.6]].map(([type, freq, q]) => {
+      const f = ac.createBiquadFilter(), g = gain(0, this.fx)
+      f.type = type; f.frequency.value = freq; f.Q.value = q; f.connect(g)
+      return { f, g }
+    })
+    this.last = ac.currentTime; this.dist = 0; this.speed = 0; this.gust = 0; this.quiet = 0; this.stepAt = 0
+    this.music = new Music(this)
+    let i = 0
+    arrive = () => { while (i < parts.length) this.accept(parts[i++]) }
+    arrive()
   }
-  tone(freq, dur, gain, type = 'sine', to = freq, at = 0) {
+  accept(part) {
+    if (!part) { this.ready = true; return }
+    const { ac } = this, { group, key, rate, channels } = part, b = this.buffer(channels, rate)
+    if (group === 'shots') (this.shots[key] ||= []).push(b)
+    else if (group !== 'rubs') this.strings[group].push([key, b])
+    else {
+      const s = ac.createBufferSource()
+      s.buffer = b; s.loop = true; s.start(0, Math.random() * b.duration)
+      if (key === 'wind') { for (const { f } of this.wind) s.connect(f); return }
+      const f = ac.createBiquadFilter(), g = ac.createGain(), p = ac.createStereoPanner()
+      f.type = 'lowpass'; f.Q.value = .3; f.frequency.value = RUB[key][1]; g.gain.value = 0
+      s.connect(f).connect(g).connect(p).connect(this.fx)
+      this.rubs[key] = { s, f, g, p }
+    }
+  }
+  toggle() { this.on = !this.on; if (this.ac) this.out.gain.setTargetAtTime(this.on ? LEVEL : 0, this.ac.currentTime, .05); return this.on }
+
+  buffer(channels, rate = this.ac.sampleRate) {
+    const b = this.ac.createBuffer(channels.length, channels[0].length, rate)
+    channels.forEach((d, i) => b.copyToChannel(d, i))
+    return b
+  }
+  play(buffer, { gain = 1, rate = 1, at = 0, pan = 0, cut = 0, hall = 0, to = this.fx } = {}) {
+    const { ac } = this, s = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner()
+    s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = gain; p.pan.value = pan
+    let end = s
+    if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; end = s.connect(f) }
+    end.connect(g).connect(p).connect(to)
+    if (hall) { const h = ac.createGain(); h.gain.value = hall; p.connect(h).connect(this.hall) }
+    s.start(Math.max(ac.currentTime, at))
+  }
+  shot(kind, o) { if (this.ac && this.shots[kind]) this.play(pick(this.shots[kind]), { ...o, rate: (o.rate || 1) * (.92 + Math.random() * .16), at: this.ac.currentTime + (o.wait || 0) }) }
+  note(kind, midi, gain, at, pan = 0, to = this.song) {
+    const near = this.strings[kind].reduce((a, b) => (!a || Math.abs(b[0] - midi) < Math.abs(a[0] - midi) ? b : a), null)
+    if (near) this.play(near[1], { gain, rate: 2 ** ((midi - near[0]) / 12), at, pan, to, hall: to === this.fx ? .5 : 0 })
+  }
+  // 铺在琴声下面的弦乐，缓起缓落
+  pad(notes, at, dur, gain) {
+    const { ac } = this, f = ac.createBiquadFilter(), g = ac.createGain()
+    f.type = 'lowpass'; f.frequency.value = 620; f.Q.value = .2
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(gain * .05, at + dur * .5); g.gain.linearRampToValueAtTime(0, at + dur * 1.45)
+    f.connect(g).connect(this.song)
+    for (const m of notes) for (const cents of [-6, 6]) {
+      const o = ac.createOscillator()
+      o.type = 'triangle'; o.frequency.value = 440 * 2 ** ((m - 69) / 12); o.detune.value = cents
+      o.connect(f); o.start(at); o.stop(at + dur * 1.5)
+    }
+  }
+  tone(freq, dur, gain, type = 'sine', to = freq, at = 0, hall = 0) {
     if (!this.ac) return
     const { ac } = this, t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain()
     o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(to, t + dur)
-    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(gain, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + dur)
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + dur + .02)
+    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(gain, t + Math.min(.03, dur * .2)); g.gain.exponentialRampToValueAtTime(.0001, t + dur)
+    o.connect(g).connect(this.fx); o.start(t); o.stop(t + dur + .02)
+    if (hall) { const h = ac.createGain(); h.gain.value = hall; g.connect(h).connect(this.hall) }
   }
-  // 随移动距离撒出细碎的踩雪声
-  crunch(len, tool) {
+
+  // 工具移动了 len；steps 是已踩下的足印数，每个足印响一声。pan 为画面左右 -1–1
+  rub(len, tool, steps = 0, pan = 0) {
     if (!this.ac) return
-    const every = { stick: .07, twig: .07, broom: .16, ball: .1 }[tool] || .3
-    this.acc += Math.min(len, .5)
-    for (; this.acc > every; this.acc -= every) {
-      if (tool === 'broom') this.burst(2600, .6, .09, .07)
-      else if (tool === 'ball') this.burst(500 + Math.random() * 500, 1, .07, .22)
-      else if (every === .3) this.burst(900 + Math.random() * 500, 1.2, .11, .3)
-      else this.burst(1500 + Math.random() * 2400, 1.8, .045, .15)
+    this.pan = pan
+    if (FEET.includes(tool)) {
+      if (steps !== this.steps && this.ac.currentTime > this.stepAt) { this.step(tool, pan); this.stepAt = this.ac.currentTime + .06 }
+      this.steps = steps; return
     }
+    this.tool = tool; this.dist += len
   }
-  thump() { this.burst(420, .8, .16, .5, 'lowpass', 120); this.tone(130, .14, .22, 'sine', 60) }
-  poof() { this.burst(1800, .5, .4, .22, 'bandpass', 400) }
-  shutter() { this.burst(3800, 1, .03, .4); setTimeout(() => this.burst(2400, 1, .05, .35), 90); setTimeout(() => this.tone(210, .5, .05, 'sawtooth', 260), 230) }
-  chime() { [0, 4, 7, 12].forEach((n, i) => this.bell(n + 12, .11, i * .08)) }
-  bell(n, gain, at = 0) { const f = 392 * 2 ** (n / 12); this.tone(f, 1.6, gain, 'sine', f, at); this.tone(f * 3.01, .5, gain * .22, 'sine', f * 3.01, at) }
-  click() { this.burst(3200, 3, .03, .16) }
-  squeak() { this.tone(900, .09, .07, 'triangle', 1700); this.tone(1200, .1, .06, 'triangle', 2100, .11) }
-  hush() { if (this.ac) this.next = this.ac.currentTime + 1.5 } // 背景旋律先停一停
-  whistle() { setTimeout(() => this.tone(700, .7, .05, 'triangle', 1900), 330) }
-  boom() { this.burst(900, .4, 1.1, .6, 'lowpass', 90); this.tone(90, .5, .4, 'sine', 40); setTimeout(() => this.burst(5200, .7, .7, .06), 180) }
+  step(tool, pan = 0) { this.shot(tool, { gain: { boot: .62, dog: .42, cat: .44, goose: .44 }[tool], pan: pan * .5, hall: .03 }) }
+  dab(tool, pan = 0) { if (FEET.includes(tool)) this.step(tool, pan); else this.shot('dab', { gain: tool === 'broom' ? .2 : .32, pan: pan * .5 }) }
+  thump() { this.shot('soft', { gain: .7, hall: .05 }) }
+  poof() { this.shot('powder', { gain: .42, hall: .08 }) }
+  shutter() { // 快门两声，随后马达吐出相纸
+    this.shot('crackle', { gain: .25, rate: 2.4 }); this.shot('dab', { gain: .5, rate: 2.1 }); this.shot('dab', { gain: .4, rate: 1.7, wait: .085 })
+    if (!this.ac) return
+    const { ac } = this, t = ac.currentTime + .24, o = ac.createOscillator(), w = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(), d = ac.createGain()
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(96, t); o.frequency.linearRampToValueAtTime(122, t + .12); o.frequency.linearRampToValueAtTime(112, t + .75)
+    w.frequency.value = 31; d.gain.value = 9; w.connect(d).connect(o.frequency)
+    f.type = 'bandpass'; f.frequency.value = 760; f.Q.value = .8
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.075, t + .05); g.gain.setValueAtTime(.075, t + .62); g.gain.linearRampToValueAtTime(0, t + .78)
+    o.connect(f).connect(g).connect(this.fx)
+    for (const n of [o, w]) { n.start(t); n.stop(t + .8) }
+    this.shot('dab', { gain: .22, rate: 1.4, wait: .98 })
+  }
+  // 提示音与背景音乐同调
+  bell(n, gain, wait = 0) { if (this.ac) this.note('glass', 69 + n + this.music.key, gain * 1.3, this.ac.currentTime + wait, 0, this.fx) }
+  chime() { [5, 9, 12, 17].forEach((n, i) => this.bell(n + 12, .1 - i * .012, i * .095)) }
+  click() { this.shot('dab', { gain: .16, rate: 2.6 }) }
+  squeak() { this.tone(880, .1, .05, 'sine', 1650); this.tone(1150, .12, .045, 'sine', 2050, .12) }
+  hush() { if (this.ac) this.quiet = this.ac.currentTime + 1.2 } // 八音盒响着时，背景音乐让开
+  whistle() { this.tone(620, .75, .035, 'sine', 1750, .33, .3) }
+  boom() {
+    this.tone(92, .7, .5, 'sine', 34, 0, .3); this.shot('soft', { gain: .8, rate: .55, hall: .5 }); this.shot('powder', { gain: .5, rate: .45, hall: .5 })
+    this.shot('crackle', { gain: .3, wait: .22, hall: .35 }); this.shot('crackle', { gain: .2, rate: 1.3, wait: .5, hall: .35 })
+  }
 
   tick(weather, night) {
     if (!this.ac) return
-    const t = this.ac.currentTime
-    this.wind.gain.setTargetAtTime([.02, .035, .15][weather] * (1 + .5 * Math.sin(t * .4) + .3 * Math.sin(t * 1.1)), t, .4)
-    if (t < this.next) return
-    this.deg = Math.max(0, Math.min(8, this.deg + [-2, -1, -1, 1, 1, 2][Math.random() * 6 | 0]))
-    this.bell(SCALE[this.deg], .026 + night * .022)
-    if (Math.random() < .25) this.bell(SCALE[Math.max(0, this.deg - 2)] - 12, .02)
-    this.next = t + [.45, .45, .9, .9, 1.8, 3.4][Math.random() * 6 | 0]
+    const t = this.ac.currentTime, dt = Math.min(.1, t - this.last)
+    if (dt < .008) return
+    this.last = t
+    // 手速决定摩擦声的强弱、快慢与亮度；停手立刻安静
+    const v = this.dist / dt; this.dist = 0
+    this.speed += (v - this.speed) * (1 - Math.exp(-dt / (v > this.speed ? .03 : .07)))
+    const twig = this.tool === 'twig', k = 1 - Math.exp(-this.speed / 2.4)
+    for (const [id, { s, f, g, p }] of Object.entries(this.rubs)) {
+      const [vol, lo, hi] = RUB[id], mine = id === (twig ? 'stick' : this.tool)
+      g.gain.setTargetAtTime(mine && this.speed > .02 ? vol * k ** .6 * (twig ? .7 : 1) : 0, t, .018)
+      if (!mine) continue
+      f.frequency.setTargetAtTime(lo + (hi - lo) * k, t, .03); s.playbackRate.setTargetAtTime((twig ? 1.18 : .85) + .3 * k, t, .04)
+      p.pan.setTargetAtTime((this.pan || 0) * .5, t, .05)
+    }
+    // 阵风：慢慢游走，偶尔扬起
+    this.gust += (-this.gust * .35 + (Math.random() - .5) * 3.2) * dt ** .5 * .5
+    const blow = Math.max(.35, 1 + this.gust * .7 + .25 * Math.sin(t * .23)), [low, high] = this.wind
+    low.g.gain.setTargetAtTime([.05, .075, .2][weather] * blow, t, .5)
+    high.g.gain.setTargetAtTime([.012, .02, .13][weather] * blow * blow, t, .7); high.f.frequency.setTargetAtTime(620 + 330 * blow, t, .8)
+
+    this.song.gain.setTargetAtTime(t < this.quiet ? .03 : SONG, t, t < this.quiet ? .15 : .9)
+    if (this.ready) this.music.tick(t, night)
   }
 }

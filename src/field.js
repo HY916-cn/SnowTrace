@@ -136,7 +136,7 @@ export class Field {
     const o = pen.t.off * pen.side
     this.stamp(pen.t.print, x - fz * o, z + fx * o, fx, fz, pen.t.scale)
     pen.side *= -1
-    pen.printed = true
+    pen.printed = true; pen.steps = (pen.steps || 0) + 1
   }
 
   lift(pen) {
