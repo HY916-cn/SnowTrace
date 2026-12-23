@@ -6,7 +6,7 @@ import { Field } from '../src/field.js'
 import { TREASURES } from '../src/loot.js'
 import { handGlyph } from '../src/hand.js'
 import { unpackStrokes } from '../src/strokes.js'
-import { thin, trace, words, wrap } from '../src/glyph.js'
+import { thin, trace, words, wrap, layout, ink } from '../src/glyph.js'
 
 const letter = {
   sky: 3, weather: 1,
@@ -82,4 +82,13 @@ test('手写字形覆盖字母、数字和常用标点，笔画都在字格内',
     for (const [x, y] of g.s.flat()) assert.ok(Math.abs(x) < .4 && Math.abs(y) < .6, `${c} ${x},${y}`)
   }
   assert.equal(handGlyph('t').s.length, 2)
+})
+
+test('代写按选定的位置和大小落笔', async () => {
+  const l = await layout('Hi 2026', { w: 10, d: 6 })
+  const span = ev => { const x = ev.flatMap(e => e.p.filter((_, i) => i % 2 === 0)); return [Math.min(...x), Math.max(...x)] }
+  const [a, b] = span(ink(l, 0, 0)), [c, d] = span(ink(l, 3, -1, .5))
+  assert.ok(Math.abs((c + d) / 2 - 300 - (a + b) / 4) <= 2)
+  assert.ok(Math.abs((d - c) - (b - a) / 2) <= 3)
+  assert.ok(b - a <= l.w * 100 + 5 && l.w <= 10 + 1e-6 && l.d <= 6 + 1e-6)
 })

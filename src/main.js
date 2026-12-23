@@ -4,7 +4,7 @@ import { World, Player, HOVER, PRESS, yaw } from './world.js'
 import { Visitors } from './visitors.js'
 import { Sound } from './sound.js'
 import { icon } from './icons.js'
-import { writeText } from './glyph.js'
+import { layout, ink } from './glyph.js'
 import { encode, decode } from './codec.js'
 import { develop, drawCard, fromFile, loadImage } from './polaroid.js'
 import { TREASURES, poke } from './loot.js'
@@ -14,6 +14,7 @@ import * as M from './models.js'
 const $ = s => document.querySelector(s)
 const KEY = 'snowtrace', calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 document.documentElement.style.setProperty('--hand', HAND); loadHand('雪')
+const touch = matchMedia('(hover: none)').matches
 const canvas = $('#c'), field = new Field(), sound = new Sound(), stage = createStage(canvas, field)
 const world = new World(stage, field, sound), visitors = new Visitors(world)
 const player = new Player(world, () => afterPlay?.())
@@ -46,9 +47,9 @@ function face(id, label, art) { btn[id].setAttribute('aria-label', label); btn[i
 for (const t of TOOLS) {
   if (!t) { $('#tools').append(Object.assign(document.createElement('span'), { className: 'gap' })); continue }
   const [id, label] = t
-  button('#tools', id, label, id, { undo, fresh: () => { stopPlay(); stage.resetZoom(); world.fresh(); dirty = true }, photo: () => $('#file').click() }[id] || (() => select(id)))
+  button('#tools', id, label, id, { undo, fresh: () => { stopPlay(); stage.resetZoom(); world.fresh(); dirty = true }, photo: () => $('#file').click() }[id] || (() => { select(id); if (touch) toast(label, 1000) }))
 }
-button('#top', 'write', '代写', 'write', () => { const w = $('#write'); w.hidden = !w.hidden; if (!w.hidden) w.t.focus() })
+button('#top', 'write', '代写', 'write', () => { if (form.hidden) openWrite(); else closeWrite() })
 button('#top', 'replay', '回放', 'replay', replay)
 button('#top', 'snap', '拍立得', 'snap', snap)
 button('#top', 'shot', '截图', 'shot', screenshot)
@@ -76,7 +77,7 @@ function setWeather(i) { weather = i; stage.setWeather(i); face('wx', WX[i], `wx
 
 const cursors = {}
 function select(id) {
-  tool = id
+  tool = id; closeWrite()
   shown.placed = null
   for (const [k, b] of Object.entries(btn)) if (M.cursors[k] || ITEMS.includes(k)) b.setAttribute('aria-pressed', k === id)
 }
@@ -112,14 +113,42 @@ const lootAt = e => {
   const list = world.objs.filter(o => TREASURES.includes(o.fig) && o.node.visible), p = stage.pick(e.clientX, e.clientY)
   let n = stage.hit(e.clientX, e.clientY, list.map(o => o.node))
   while (n && !n.userData.obj) n = n.parent
-  return n?.userData.obj || (p && list.find(o => Math.hypot(o.x - p.x, o.z - p.z) < .3))
+  return n?.userData.obj || (p && list.find(o => Math.hypot(o.x - p.x, o.z - p.z) < (e.pointerType === 'touch' ? .45 : .3)))
 }
 const int = v => Math.round(v * 100)
 
+/* 触屏：drop 为正按着、松手才放下的摆件；第二指紧跟着落下时取消第一指的笔画，双指轻点即撤销；手写笔在用时忽略手掌 */
+let drop = null, twin = null, downAt = 0, stylus = -1e9
+function cancelTouch() {
+  if (pen) { world.end(pen.s); world.undo(); pen = null }
+  drop = null; pointer = null
+}
+function put() {
+  world.place({ fig: tool, x: int(pointer.x), z: int(pointer.z), r: nextR })
+  nextR = Math.random() * 256 | 0
+  shown.placed = pointer // 移开之前收起光标，露出刚放好的东西
+  shown.hide = tool === 'duck' || tool === 'rabbit' ? PRESS : .3
+  dirty = true
+}
+
 canvas.addEventListener('pointerdown', e => {
+  const now = performance.now(), finger = e.pointerType === 'touch'
+  if (e.pointerType === 'pen') { stylus = now; if (pen?.finger || drop) cancelTouch() }
+  if (finger && now - stylus < 1500) return
+  if (finger && (pen?.finger || drop) && now - downAt < 300) {
+    cancelTouch(); twin = { at: now, moved: false, pts: new Map([[e.pointerId, [e.clientX, e.clientY]]]) }
+    return
+  }
+  if (drop) return
   if (held && e.pointerType === 'touch' && held.pts.size < 2) { canvas.setPointerCapture(e.pointerId); held.pts.set(e.pointerId, [e.clientX, e.clientY]); grip(); return }
   if (e.button || pen || held) return
-  sound.start(); $('#write').hidden = true; $('#toast').hidden = true
+  sound.start(); $('#toast').hidden = true
+  if (note) {
+    canvas.setPointerCapture(e.pointerId); document.activeElement.blur()
+    held = { o: note, sx: e.clientX, sy: e.clientY, turn: onHandle(e), moved: false, pts: new Map([[e.pointerId, [e.clientX, e.clientY]]]) }
+    grip(); return
+  }
+  closeWrite()
   if (player.on) { player.skip(); return }
   canvas.setPointerCapture(e.pointerId)
   pointer = stage.pick(e.clientX, e.clientY); idle = 0
@@ -132,22 +161,26 @@ canvas.addEventListener('pointerdown', e => {
   if (loot) { if (poke(world, loot)) dirty = true; return }
   const ball = tool === 'ball' && objAt(e, 'ball')
   if (!pointer && !ball) return
-  dirty = true
+  dirty = true; downAt = now
   if (ITEMS.includes(tool)) {
-    world.place({ fig: tool, x: int(pointer.x), z: int(pointer.z), r: nextR })
-    nextR = Math.random() * 256 | 0
-    shown.placed = pointer // 移开之前收起光标，露出刚放好的东西
-    shown.hide = tool === 'duck' || tool === 'rabbit' ? PRESS : .3
+    if (finger) { drop = { id: e.pointerId }; shown.placed = null; shown.hide = 0; canvas.className = '' } else put()
   }
   else {
     const { x, z } = ball || pointer
     // dx, dz：抓住雪球时，指尖与雪球落地点之间的偏移
-    pen = { s: world.begin(tool, int(x), int(z), { g: world.group++ }), x, z, id: e.pointerId, dx: pointer ? pointer.x - x : 0, dz: pointer ? pointer.z - z : 0 }
+    pen = { s: world.begin(tool, int(x), int(z), { g: world.group++ }), x, z, id: e.pointerId, finger, dx: pointer ? pointer.x - x : 0, dz: pointer ? pointer.z - z : 0 }
   }
 })
 
 canvas.addEventListener('pointermove', e => {
   idle = 0
+  if (e.pointerType === 'pen') stylus = performance.now()
+  if (twin) {
+    const p = twin.pts.get(e.pointerId)
+    if (!p) twin.pts.set(e.pointerId, [e.clientX, e.clientY]); else if (Math.hypot(e.clientX - p[0], e.clientY - p[1]) > 14) twin.moved = true
+    return
+  }
+  if (drop) { if (e.pointerId === drop.id) pointer = stage.pickEdge(e.clientX, e.clientY); return }
   if (held) {
     if (!held.pts.has(e.pointerId)) return
     held.pts.set(e.pointerId, [e.clientX, e.clientY])
@@ -157,6 +190,7 @@ canvas.addEventListener('pointermove', e => {
   }
   const last = (pen ? stage.pickEdge : stage.pick)(e.clientX, e.clientY)
   pointer = last && { ...last }
+  if (note) { canvas.className = onHandle(e) ? 'turn' : 'grab'; return }
   if (!pen) { const card = objAt(e, 'card'); canvas.className = card ? (onCorner(e, card) ? 'turn' : 'grab') : (tool === 'ball' && objAt(e, 'ball')) ? 'grab' : lootAt(e) ? 'poke' : ''; return }
   if (e.pointerId !== pen.id) return
   const batch = e.getCoalescedEvents?.() || [] // 有的浏览器会返回空列表
@@ -168,7 +202,7 @@ canvas.addEventListener('pointermove', e => {
   }
 })
 
-/* 相片：拖中间挪动，拖角缩放并旋转，双指同时做这三件事，滚轮缩放 */
+/* 相片：拖中间挪动，拖角缩放并旋转，双指同时做这三件事，滚轮缩放。代写的预览用同一套手势，只是不旋转 */
 
 function onCorner(e, o) {
   const p = stage.hitPoint(e.clientX, e.clientY, o.node), q = p && o.node.spin.worldToLocal(p.clone())
@@ -176,13 +210,18 @@ function onCorner(e, o) {
 }
 // 当前手势的中心、跨度与角度：单指以相片中心为轴，双指取两指之间
 function span() {
-  const [p, q] = [...held.pts.values()], o = held.o, c = q ? p : stage.toScreen(o.x, .4 * o.ev.k, o.z), t = q || p
+  const [p, q] = [...held.pts.values()], o = held.o, c = q ? p : stage.toScreen(o.x, o === note ? 0 : .4 * o.ev.k, o.z), t = q || p
   const mid = q ? [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] : p
   return { len: Math.max(12, Math.hypot(t[0] - c[0], t[1] - c[1])), ang: Math.atan2(t[1] - c[1], t[0] - c[0]), at: stage.pickEdge(...mid) }
 }
 function grip() { held.ref = { ...span(), k: held.o.ev.k, a: held.o.ev.a, x: held.o.x, z: held.o.z } }
 function handle() {
   const { o, ref, turn, pts } = held, now = span(), two = pts.size > 1
+  if (o === note) {
+    if (two || turn) o.ev.k = ref.k * now.len / ref.len
+    if (two || !turn) { o.x = ref.x + now.at.x - ref.at.x; o.z = ref.z + now.at.z - ref.at.z }
+    o.set = true; settle(); return
+  }
   if (two || turn) world.poseCard(o, ref.a - (now.ang - ref.ang), ref.k * now.len / ref.len)
   if (two || !turn) world.moveCard(o, clamp(ref.x + now.at.x - ref.at.x, 11.5), clamp(ref.z + now.at.z - ref.at.z, 7))
   o.node.position.y = .22; dirty = true
@@ -190,9 +229,10 @@ function handle() {
 const clamp = (v, m) => Math.max(-m, Math.min(m, v))
 canvas.addEventListener('wheel', e => {
   e.preventDefault()
+  const d = e.deltaY || e.deltaX
+  if (note && !held) { note.ev.k *= Math.exp(-d * (e.ctrlKey ? .01 : .0015)); note.set = true; settle(); return }
   const o = !pen && !held && objAt(e, 'card')
   if (!o) return
-  const d = e.deltaY || e.deltaX
   if (e.shiftKey) world.poseCard(o, o.ev.a + d * .003); else world.poseCard(o, o.ev.a, o.ev.k * Math.exp(-d * (e.ctrlKey ? .01 : .0015)))
   dirty = true
 }, { passive: false })
@@ -213,11 +253,24 @@ function trail(x, z, min) {
 }
 
 function lift(e) {
+  if (twin) {
+    if (e.type === 'pointerup' && !twin.moved && performance.now() - twin.at < 350) undo()
+    twin = null; return
+  }
+  if (drop) {
+    if (e.pointerId === drop.id) { drop = null; if (e.type === 'pointerup' && pointer) put() }
+    return
+  }
   if (held) {
     if (!held.pts.delete(e.pointerId)) return
     if (held.pts.size) { held.turn = false; grip(); return } // 抬起一指后，剩下的一指继续拖动
     const { o, moved } = held
     held = null
+    if (o === note) { // 点一下空处，字就挪到那里
+      const p = !moved && e.type === 'pointerup' && stage.pick(e.clientX, e.clientY)
+      if (p && !inNote(p)) { o.x = p.x; o.z = p.z; o.set = true; settle() }
+      return
+    }
     if (moved) { o.node.position.y = 0; sound.thump(); stage.puff(o.x, o.z, 8) }
     else if (e.type === 'pointerup') openPhoto({ o, img: o.ev.img, text: o.ev.text })
     return
@@ -240,7 +293,9 @@ function undo() {
   if (world.undo()) { sound.poof(); dirty = true }
 }
 addEventListener('keydown', e => {
-  if (e.target.matches('input')) { if (e.key === 'Escape') $('#write').hidden = true; return }
+  if (e.key === 'Escape' && !e.isComposing) closeWrite()
+  if (e.target.matches('input')) return
+  if (note && e.key === 'Enter' && e.target === document.body) form.requestSubmit()
   if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); undo() }
 })
 
@@ -252,20 +307,58 @@ function play(events, seconds, extra, done) {
   player.start(events, seconds, extra)
   if (calm) player.skip()
 }
-async function inscribe(text, done) {
-  const ev = await writeText(text, stage.area())
+function inscribe(ev, done) {
   stopPlay()
   if (pen) { world.end(pen.s); pen = null }
   if (ev.length) play(ev, Math.min(12, 1.5 + ev.length * .22), { g: world.group++ }, done)
 }
 
-$('#write').onsubmit = e => {
+// 代写：边输入边在雪上预览，摆好位置和大小再落笔。note 为预览中的字
+const form = $('#write'), guide = M.guide()
+let note = null, draft = 0
+stage.scene.add(guide)
+function openWrite() { stage.resetZoom(); form.hidden = false; form.t.focus(); hinted = false; sketch() }
+function closeWrite() {
+  if (form.hidden) return
+  if (held?.o === note) held = null
+  draft++; note = null; form.hidden = true; canvas.className = ''; form.t.blur()
+}
+let hinted = false
+async function sketch() {
+  const id = ++draft, area = stage.area(), l = await layout(form.t.value, area)
+  if (id !== draft) return
+  if (!l?.strokes.length) { note = null; return }
+  const old = note
+  // 摆弄过之后继续打字，位置与字号保持不变
+  note = { ...l, x: old?.x ?? area.cx, z: old?.z ?? area.cz, set: old?.set, ev: { a: 0, k: old?.set ? old.ev.k * old.size / l.size : .8 } }
+  if (held && held.o === old) held = null
+  guide.draw(note); settle()
+  if (!hinted) { hinted = true; toast('拖动选位置，拖角调大小', 3200) }
+}
+// 整块字留在画面里适合写字的范围内，字号不小于看得清的下限
+function settle() {
+  const a = stage.area(), w = a.w * 1.05, d = a.d * 1.1, most = Math.min(w / note.w, d / note.d)
+  const k = note.ev.k = Math.max(Math.min(most, .9 / note.size), Math.min(most, note.ev.k))
+  note.x = a.cx + clamp(note.x - a.cx, (w - note.w * k) / 2); note.z = a.cz + clamp(note.z - a.cz, (d - note.d * k) / 2)
+  guide.put(note.x, note.z, k)
+}
+const inNote = p => Math.abs(p.x - note.x) < note.w * note.ev.k / 2 && Math.abs(p.z - note.z) < note.d * note.ev.k / 2
+function onHandle(e) {
+  const w = note.w * note.ev.k / 2, d = note.d * note.ev.k / 2, c = stage.toScreen(note.x, 0, note.z)
+  return [[-w, -d], [w, -d], [w, d], [-w, d]].some(([x, z]) => {
+    const p = stage.toScreen(note.x + x, 0, note.z + z)
+    return Math.hypot(e.clientX - p[0], e.clientY - p[1]) < Math.min(e.pointerType === 'touch' ? 32 : 20, Math.hypot(p[0] - c[0], p[1] - c[1]) * .5)
+  })
+}
+form.t.oninput = e => { if (!e.isComposing) sketch() }
+form.t.addEventListener('compositionend', sketch)
+form.onsubmit = async e => {
   e.preventDefault()
-  const t = e.target.t.value.trim()
-  if (!t) return
-  stopPlay(); e.target.t.value = ''; e.target.hidden = true; document.activeElement.blur()
-  stage.resetZoom()
-  inscribe(t, () => sound.chime())
+  await sketch()
+  if (!note) return
+  const ev = ink(note, note.x, note.z, note.ev.k)
+  form.t.value = ''; closeWrite()
+  inscribe(ev, () => sound.chime())
 }
 
 function replay() {
@@ -304,7 +397,7 @@ function dropCard(img, text = '', fresh = false) {
 }
 // 只留雪地本身：收起手里的道具再画一帧，须在同一任务内读取画布
 function cleanFrame(k) {
-  for (const c of Object.values(cursors)) c.visible = false
+  for (const c of [...Object.values(cursors), guide]) c.visible = false
   stage.render(0)
   const c = document.createElement('canvas'), g = c.getContext('2d')
   c.width = canvas.width * k; c.height = canvas.height * k
@@ -369,7 +462,12 @@ dlg.onclose = () => {
   dirty = true
 }
 
-function download(blob, name) {
+// 触屏上用系统的分享面板，可以直接存进相册；不支持时下载文件
+async function download(blob, name) {
+  const files = [new File([blob], name, { type: blob.type })]
+  if (touch && navigator.canShare?.({ files })) {
+    try { return await navigator.share({ files }) } catch (e) { if (e.name === 'AbortError') return }
+  }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name })
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
@@ -399,7 +497,7 @@ const shown = { y: .4, head: 0, hide: 0 }
 function drawCursor(dt) {
   shown.hide -= dt
   if (shown.placed && !(pointer && Math.hypot(pointer.x - shown.placed.x, pointer.z - shown.placed.z) < .6)) shown.placed = null
-  const free = !shown.placed && pointer && !held && !dlg.open && !canvas.className && shown.hide <= 0
+  const free = !shown.placed && pointer && !held && !note && !dlg.open && !canvas.className && shown.hide <= 0
   const at = player.on ? player.at : pen ? { tool, x: pen.x, z: pen.z, down: true } : free ? { tool, x: pointer.x, z: pointer.z } : null
   const id = at && (at.tool === 'twig' ? 'stick' : at.tool)
   for (const [k, c] of Object.entries(cursors)) c.visible = k === id
@@ -441,14 +539,17 @@ function update(dt) {
   world.tick(dt, weather)
   if (!calm) visitors.tick(dt, stage.area().w / 2 + .8, pointer, idle)
   sound.tick(weather, stage.night)
-  drawCursor(dt)
+  drawCursor(dt); guide.visible = !!note
   stage.render(dt)
   if ((saveIn -= dt) < 0) { saveIn = 2; if (dirty && !letter && !player.on && !pen) { dirty = false; world.save(KEY) } }
 }
 const persist = () => { if (!letter && !player.on) world.save(KEY) }
 addEventListener('pagehide', persist)
 document.addEventListener('visibilitychange', () => { if (document.hidden) persist() })
-addEventListener('resize', stage.resize)
+addEventListener('resize', () => { stage.resize(); if (note) settle() })
+// 屏幕键盘盖住的高度，相片窗口据此上移
+const vv = window.visualViewport
+vv?.addEventListener('resize', () => document.documentElement.style.setProperty('--kb', `${vv.scale > 1.01 ? 0 : Math.max(0, Math.round(innerHeight - vv.height))}px`))
 addEventListener('hashchange', () => location.reload())
 
 /* ---- 开场 ---- */
@@ -469,7 +570,8 @@ async function start() {
     } catch { toast('这封信被雪打湿了，看不清') }
   }
   if (world.load(KEY)) { world.group = Date.now(); return }
-  inscribe('SnowTrace', () => toast('按住拖动，写点什么', 4000))
+  const area = stage.area()
+  inscribe(ink(await layout('SnowTrace', area), area.cx, area.cz), () => toast('按住拖动，写点什么', 4000))
 }
 start()
 

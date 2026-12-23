@@ -135,11 +135,12 @@ export function wrap(units, rows) {
   return fill(sums.find(m => m >= least - 1e-6 && fill(m).length <= rows))
 }
 
-// 在 box（世界坐标，中心 cx,cz，宽 w，深 d）内排版，返回树枝笔画事件。
-export async function writeText(text, box) {
+const TALL = 1.5 // 抵消俯视透视造成的纵向压缩
+
+// 按 box 的宽 w、深 d 排版。返回以中心为原点的笔画、字号 size 与整块文字的宽深。
+export async function layout(text, box) {
   const chars = [...text.trim()].slice(0, 24)
-  if (!chars.length) return []
-  const TALL = 1.5 // 抵消俯视透视造成的纵向压缩
+  if (!chars.length) return null
   const glyphs = await Promise.all(chars.map(c => (c.trim() ? strokesOf(c) : { w: .5, s: [] })))
   let best = { size: 0 }
   const units = words(chars, glyphs)
@@ -147,17 +148,21 @@ export async function writeText(text, box) {
     const lines = wrap(units, rows), size = Math.min(box.w / Math.max(1, ...lines.map(width)), box.d / (lines.length * TALL), 3.2)
     if (size > best.size + .02) best = { size, lines }
   }
-  const { size, lines } = best, tool = size < 2.1 ? 'twig' : 'stick'
-  const wide = Math.max(...lines.map(l => l.reduce((a, g) => a + g.w, 0))), k = Math.min(size, box.w / wide)
-  const events = []
+  const { size, lines } = best, strokes = []
   lines.forEach((line, r) => {
-    let x = box.cx - line.reduce((a, g) => a + g.w, 0) * k / 2
-    const z = box.cz + (r - (lines.length - 1) / 2) * k * TALL
+    let x = -width(line) * size / 2
+    const z = (r - (lines.length - 1) / 2) * size * TALL
     for (const g of line) {
-      const cx = x + g.w * k / 2
-      for (const s of wobble(g.s)) events.push({ tool, p: simplify(s.flatMap(([a, b]) => [Math.round((cx + a * k) * 100), Math.round((z + b * k * TALL) * 100)]), 1.6) })
-      x += g.w * k
+      const cx = x + g.w * size / 2
+      for (const s of wobble(g.s)) strokes.push(s.map(([a, b]) => [cx + a * size, z + b * size * TALL]))
+      x += g.w * size
     }
   })
-  return events
+  return { size, strokes, w: Math.max(...lines.map(width)) * size, d: lines.length * size * TALL }
 }
+
+// 把排好的字以 (x, z) 为中心、k 倍大小落成树枝笔画事件
+export const ink = ({ size, strokes }, x, z, k = 1) => strokes.map(s => ({
+  tool: size * k < 2.1 ? 'twig' : 'stick',
+  p: simplify(s.flatMap(([a, b]) => [Math.round((x + a * k) * 100), Math.round((z + b * k) * 100)]), 1.6),
+}))

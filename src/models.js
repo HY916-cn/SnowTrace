@@ -306,3 +306,26 @@ export function card(canvas) {
   }
   return Object.assign(g, { map, veil, spin, pose, free() { map.dispose(); face.geometry.dispose(); face.material.dispose(); veil.geometry.dispose(); veil.material.dispose(); base.geometry.dispose() } })
 }
+
+// 代写的预览：细线字样、虚线框与四个角的把手
+export function guide() {
+  const g = new THREE.Group(), flat = { depthTest: false, depthWrite: false, transparent: true, fog: false }
+  const text = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#0a2a8a', ...flat }))
+  const frame = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: '#0a2a8a', ...flat }))
+  const dot = (color, size) => new THREE.Points(frame.geometry, new THREE.PointsMaterial({ color, size, sizeAttenuation: false, ...flat }))
+  g.add(text, frame, dot('#0a2a8a', 7), dot('#ffffff', 5))
+  g.children.forEach((c, i) => { c.renderOrder = 20 + i; c.frustumCulled = false })
+  g.visible = false; g.position.y = .04
+  const fill = (o, pts) => o.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts.flatMap(([x, z]) => [x, 0, z]), 3))
+  return Object.assign(g, {
+    draw({ strokes, w, d }) {
+      fill(text, strokes.flatMap(s => s.slice(1).flatMap((p, i) => [s[i], p])))
+      fill(frame, [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2], [-w / 2, -d / 2]])
+      frame.computeLineDistances()
+    },
+    put(x, z, k) {
+      g.position.x = x; g.position.z = z; g.scale.set(k, 1, k)
+      frame.material.dashSize = .16 / k; frame.material.gapSize = .12 / k
+    },
+  })
+}

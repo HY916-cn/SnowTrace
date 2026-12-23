@@ -41,9 +41,9 @@ body { position: fixed; inset: 0 }
 #flash.go { animation: flash .5s steps(6) }
 @keyframes flash { from { opacity: 1 } }
 
-dialog { border: 0; padding: 12px; background: none; overflow: visible; margin: auto }
+dialog { border: 0; padding: 12px; background: none; overflow: visible; margin: auto; bottom: var(--kb, 0px) }
 dialog::backdrop { background: #1d233380 }
-.print { position: relative; width: min(376px, 82vw, calc((100dvh - 130px) * .847)); rotate: -1.5deg; filter: drop-shadow(6px 6px 0 #1d233366) }
+.print { position: relative; width: min(376px, 82vw, max(130px, calc((100dvh - var(--kb, 0px) - 130px) * .847))); rotate: -1.5deg; filter: drop-shadow(6px 6px 0 #1d233366) }
 .print img { display: block; width: 100%; image-rendering: pixelated }
 .print.new::before { content: ''; position: absolute; z-index: 1; left: 7.4%; top: 6.3%; width: 85.2%; height: 61.3%; background: #7d8f96; opacity: 0; pointer-events: none; animation: develop 2.4s steps(12) }
 @keyframes develop { from { opacity: 1 } }
@@ -61,5 +61,28 @@ dialog::backdrop { background: #1d233380 }
   #write { right: 12px; left: 12px; top: calc(max(8px, env(safe-area-inset-top)) + 98px) }
   #write input { flex: 1; width: 0 }
   #toast { bottom: calc(max(6px, env(safe-area-inset-bottom)) + 104px) }
+}
+/* 触屏：加大弹窗按钮；大平板的图标间距更宽 */
+@media (pointer: coarse) {
+  .win button { min-height: 48px; padding: 3px 22px }
+}
+@media (pointer: coarse) and (min-width: 900px) and (min-height: 600px) {
+  :root { --b: 52px }
+  #tools { bottom: max(18px, env(safe-area-inset-bottom)) }
+  #write { top: calc(max(8px, env(safe-area-inset-top)) + 62px) }
+  #toast { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 70px) }
+}
+/* 横屏手机：上下各一排 */
+@media (max-height: 480px) {
+  :root { --b: min(42px, calc((100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)) / 15)); --i: 24px }
+  .bar { gap: 0 }
+  .gap { display: none }
+  #tools { width: max-content; flex-wrap: nowrap; bottom: max(4px, env(safe-area-inset-bottom)) }
+  #top { width: max-content; flex-wrap: nowrap; top: 4px; right: max(8px, env(safe-area-inset-right)); --b: min(42px, calc((100vw - 16px) / 15)) }
+  #write { top: 50px; left: auto; right: max(8px, env(safe-area-inset-right)) }
+  #write input { flex: none; width: 250px }
+  #toast { bottom: 54px }
+  .row { margin-top: 12px }
+  .print { width: max(130px, calc((100dvh - var(--kb, 0px) - 96px) * .847)) }
 }
 @media (prefers-reduced-motion: reduce) { #flash.go, .print.new::before, .bar button.rec img { animation: none } }
