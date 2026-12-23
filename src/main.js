@@ -7,6 +7,7 @@ import { icon } from './icons.js'
 import { writeText } from './glyph.js'
 import { encode, decode } from './codec.js'
 import { develop, drawCard, fromFile, loadImage } from './polaroid.js'
+import { TREASURES, poke } from './loot.js'
 import * as M from './models.js'
 
 const $ = s => document.querySelector(s)
@@ -21,7 +22,7 @@ const TOOLS = [
   ['duck', '雪鸭'], ['rabbit', '雪兔'], ['pine', '小松树'], ['lantern', '冰灯'], ['firework', '烟花'], ['photo', '塞张相片'], null,
   ['undo', '撤销'], ['fresh', '新雪'],
 ]
-const FOUND = { coin: '一枚硬币', bell: '一只铃铛', acorn: '一颗橡果', mitten: '一只手套', key: '一把钥匙' }
+const FOUND = { coin: '一枚硬币', bell: '一只铃铛', acorn: '一颗松果', mitten: '一只手套', key: '一把发条钥匙', mole: '一只雪鼠', box: '一个八音盒', globe: '一颗雪花球' }
 const ITEMS = ['duck', 'rabbit', 'pine', 'lantern', 'firework']
 const SKY = ['清晨', '白天', '黄昏', '夜晚'], WX = ['雪停了', '小雪', '大雪']
 
@@ -36,6 +37,8 @@ function button(bar, id, label, art, fn) {
   b.onclick = () => { sound.start(); fn() }
   btn[id] = b; $(bar).append(b); face(id, label, art)
 }
+// 指针始终显示，箭头尖就是落点；高分屏用两倍图
+canvas.style.setProperty('--arrow', `image-set(url(${icon('arrow', 2)}) 1x, url(${icon('arrow', 4)}) 2x) 0 2, default`)
 function face(id, label, art) { btn[id].setAttribute('aria-label', label); btn[id].firstChild.src = icon(art) }
 
 for (const t of TOOLS) {
@@ -51,12 +54,19 @@ button('#top', 'send', '寄出', 'send', send)
 button('#top', 'sky', '', 'sky1', () => { setSky((sky + 1) % 4); toast(SKY[sky]) })
 button('#top', 'wx', '', 'wx1', () => { setWeather((weather + 1) % 3); toast(WX[weather]) })
 button('#top', 'fox', '', 'fox1', () => { const on = visitors.toggle(); localStorage.setItem(`${KEY}-fox`, +on); showFox(); toast(on ? '小动物会来串门' : '小动物不来了') })
+button('#top', 'loot', '', 'loot1', () => { world.loot = !world.loot; localStorage.setItem(`${KEY}-loot`, +world.loot); showLoot(); toast(world.loot ? '雪下埋着东西，用扫帚找找' : '扫雪不会再扫出东西') })
 button('#top', 'snd', '', 'snd1', () => { const on = sound.toggle(); face('snd', on ? '声音开' : '声音关', on ? 'snd1' : 'snd0') })
 face('snd', '声音开', 'snd1')
 function showFox() { face('fox', visitors.on ? '访客开' : '访客关', visitors.on ? 'fox1' : 'fox0') }
 visitors.on = localStorage.getItem(`${KEY}-fox`) !== '0'; showFox()
+function showLoot() { face('loot', world.loot ? '掉落物开' : '掉落物关', world.loot ? 'loot1' : 'loot0') }
+world.loot = localStorage.getItem(`${KEY}-loot`) !== '0'; showLoot()
 world.onStack = n => { if (n < 3 && !player.on) toast(n === 1 ? '抓住它能接着滚；再滚一颗，拖到它上面' : '再来一颗就是雪人', 2600) }
-world.onFind = fig => toast(`雪下埋着${FOUND[fig]}，再扫一下就清掉`, 2800)
+world.onFind = fig => toast(`扫出${FOUND[fig]}，点点看；再扫一下就清掉`, 3200)
+world.onPoke = (fig, v) => {
+  if (fig === 'globe') { setSky((sky + 1) % 4); toast(SKY[sky]) }
+  else toast({ coin: v ? '正面' : '反面', key: '摆一只雪鸭或雪兔，再来拧它', mole: v % 5 ? `逮到 ${v} 次，又溜了` : `逮到 ${v} 次，它给你放烟花` }[fig], 2200)
+}
 
 function setSky(i, now) { sky = i; stage.setSky(i, now); face('sky', SKY[i], `sky${i}`) }
 function setWeather(i) { weather = i; stage.setWeather(i); face('wx', WX[i], `wx${i}`) }
@@ -93,6 +103,14 @@ const objAt = (e, fig) => {
   while (n && !n.userData.obj) n = n.parent
   return n?.userData.obj
 }
+// 扫出来的小物件个头小，点在旁边一点也算；拿着扫帚时直接扫走
+const lootAt = e => {
+  if (tool === 'broom') return
+  const list = world.objs.filter(o => TREASURES.includes(o.fig) && o.node.visible), p = stage.pick(e.clientX, e.clientY)
+  let n = stage.hit(e.clientX, e.clientY, list.map(o => o.node))
+  while (n && !n.userData.obj) n = n.parent
+  return n?.userData.obj || (p && list.find(o => Math.hypot(o.x - p.x, o.z - p.z) < .3))
+}
 const int = v => Math.round(v * 100)
 
 canvas.addEventListener('pointerdown', e => {
@@ -103,6 +121,8 @@ canvas.addEventListener('pointerdown', e => {
   pointer = stage.pick(e.clientX, e.clientY); idle = 0
   const card = objAt(e, 'card')
   if (card) { held = { o: card, sx: e.clientX, sy: e.clientY, at: pointer, moved: false }; return }
+  const loot = lootAt(e)
+  if (loot) { if (poke(world, loot)) dirty = true; return }
   const ball = tool === 'ball' && objAt(e, 'ball')
   if (!pointer && !ball) return
   dirty = true
@@ -129,7 +149,7 @@ canvas.addEventListener('pointermove', e => {
     return
   }
   pointer = last && { ...last }
-  if (!pen) { canvas.className = objAt(e, 'card') || (tool === 'ball' && objAt(e, 'ball')) ? 'grab' : pointer ? 'tool' : ''; return }
+  if (!pen) { canvas.className = objAt(e, 'card') || (tool === 'ball' && objAt(e, 'ball')) ? 'grab' : lootAt(e) ? 'poke' : ''; return }
   if (e.pointerId !== pen.id) return
   const batch = e.getCoalescedEvents?.() || [] // 有的浏览器会返回空列表
   for (const c of batch.length ? batch : [e]) {
@@ -313,7 +333,7 @@ const shown = { y: .4, head: 0, hide: 0 }
 function drawCursor(dt) {
   shown.hide -= dt
   if (shown.placed && !(pointer && Math.hypot(pointer.x - shown.placed.x, pointer.z - shown.placed.z) < .6)) shown.placed = null
-  const free = !shown.placed && pointer && !held && canvas.className !== 'grab' && shown.hide <= 0
+  const free = !shown.placed && pointer && !held && !canvas.className && shown.hide <= 0
   const at = player.on ? player.at : pen ? { tool, x: pen.x, z: pen.z, down: true } : free ? { tool, x: pointer.x, z: pointer.z } : null
   const id = at && (at.tool === 'twig' ? 'stick' : at.tool)
   for (const [k, c] of Object.entries(cursors)) c.visible = k === id

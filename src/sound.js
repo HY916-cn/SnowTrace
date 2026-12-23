@@ -51,6 +51,9 @@ export class Sound {
   shutter() { this.burst(3800, 1, .03, .4); setTimeout(() => this.burst(2400, 1, .05, .35), 90); setTimeout(() => this.tone(210, .5, .05, 'sawtooth', 260), 230) }
   chime() { [0, 4, 7, 12].forEach((n, i) => this.bell(n + 12, .11, i * .08)) }
   bell(n, gain, at = 0) { const f = 392 * 2 ** (n / 12); this.tone(f, 1.6, gain, 'sine', f, at); this.tone(f * 3.01, .5, gain * .22, 'sine', f * 3.01, at) }
+  click() { this.burst(3200, 3, .03, .16) }
+  squeak() { this.tone(900, .09, .07, 'triangle', 1700); this.tone(1200, .1, .06, 'triangle', 2100, .11) }
+  hush() { if (this.ac) this.next = this.ac.currentTime + 1.5 } // 背景旋律先停一停
   whistle() { setTimeout(() => this.tone(700, .7, .05, 'triangle', 1900), 330) }
   boom() { this.burst(900, .4, 1.1, .6, 'lowpass', 90); this.tone(90, .5, .4, 'sine', 40); setTimeout(() => this.burst(5200, .7, .7, .06), 180) }
 

@@ -69,9 +69,15 @@ const G = {
   // 埋在雪下的小物件
   coin: once(() => merge([[cyl(.2, .2, .05, 10), '#f2c53d', [0, .2, 0], [1.2, 0, 0]], [box(.08, .08, .07), '#a87a1c', [0, .2, 0], [-.37, 0, 0]]])),
   bell: once(() => merge([[cone(.2, .34, 8), '#f2c53d', [0, .2, 0]], [cyl(.21, .22, .06, 8), '#d99f2b', [0, .06, 0]], [ball(.06, 0), COAL, [0, .02, .1]], [box(.24, .1, .07), RED, [0, .39, 0]]])),
-  acorn: once(() => merge([[ball(.15), '#b87a3d', [0, .15, 0], [0, 0, 0], [.9, 1.2, .9]], [cone(.19, .16, 8), WOOD, [0, .29, 0]], [cyl(.02, .02, .12, 4), WOOD, [0, .4, 0]]])),
+  acorn: once(() => merge([0, 1, 2, 3, 4].map(i => [cone(.21 - i * .035, .17, 7), i % 2 ? '#8a5a3a' : '#a9713f', [0, .08 + i * .085, 0], [0, i * .45, 0]]))),
   mitten: once(() => merge([[ball(.18), RED, [0, .12, -.08], [0, 0, 0], [1, .55, 1.35]], [ball(.09), RED, [.19, .1, .02], [0, -.5, 0], [1.3, .6, .8]], [cyl(.15, .15, .14, 8), SNOW, [0, .12, .2], [1.57, 0, 0], [1, 1, .65]]])),
   key: once(() => merge([[new THREE.TorusGeometry(.12, .035, 5, 8), '#8fb4e0', [-.18, .17, 0], [.5, 0, 0]], [box(.36, .05, .05), '#8fb4e0', [.1, .17, 0]], [box(.05, .12, .05), '#8fb4e0', [.26, .11, 0]], [box(.05, .09, .05), '#8fb4e0', [.16, .13, 0]]])),
+  mole: once(() => merge([
+    [ball(.27), '#8a6248', [0, .2, 0], [0, 0, 0], [1, 1.25, .95]], [ball(.15), '#e9d3bd', [0, .14, .16], [0, 0, 0], [1, 1.3, .7]],
+    [ball(.075, 0), '#f08fa0', [0, .34, .28]], [ball(.04, 0), COAL, [.1, .43, .2]], [ball(.04, 0), COAL, [-.1, .43, .2]],
+    [ball(.08), '#7a5540', [.17, .5, 0]], [ball(.08), '#7a5540', [-.17, .5, 0]],
+    [ball(.075), '#f3b8ad', [.2, .12, .22], [0, 0, 0], [1.2, .6, 1.2]], [ball(.075), '#f3b8ad', [-.2, .12, .22], [0, 0, 0], [1.2, .6, 1.2]],
+  ])),
 }
 const lanternGeo = once(() => merge([
   [cyl(.34, .38, .1, 8), SNOW, [0, .05, 0]],
@@ -92,9 +98,31 @@ export function figure(name) {
     return g
   }
   if (name === 'firework') return firework()
+  if (name === 'box') return musicBox()
+  if (name === 'globe') return globe()
   const m = new THREE.Mesh(G[name](), matte)
   m.castShadow = m.receiveShadow = true
   g.add(m)
+  return g
+}
+
+// 八音盒：盖子绕后沿打开，小人平时藏在盒里
+function musicBox() {
+  const g = new THREE.Group()
+  g.add(mesh([[box(.5, .26, .36), '#b8433f', [0, .13, 0]], [box(.52, .05, .38), '#f2c53d', [0, .04, 0]], [box(.09, .1, .03), '#f2c53d', [0, .2, .19]], [cyl(.03, .03, .14, 5), '#d99f2b', [.31, .14, 0], [0, 0, 1.57]]]))
+  g.lid = new THREE.Group(); g.lid.position.set(0, .26, -.18)
+  g.lid.add(mesh([[box(.52, .07, .38), '#cf5a50', [0, .035, .18]], [box(.3, .02, .16), '#f2c53d', [0, .075, .18]]]))
+  g.doll = mesh([[cone(.13, .16, 8), '#f08fa0', [0, .1, 0]], [cyl(.03, .04, .12, 5), '#f7c4cc', [0, .2, 0]], [ball(.06), '#f3c199', [0, .3, 0]], [ball(.035, 0), WOOD, [0, .37, 0]], [box(.26, .025, .025), '#f3c199', [0, .22, 0], [0, 0, .5]]])
+  g.doll.visible = false
+  g.add(g.lid, g.doll)
+  return g
+}
+
+const glass = new THREE.MeshLambertMaterial({ color: '#cfe9ff', transparent: true, opacity: .38 })
+function globe() {
+  const g = new THREE.Group(), dome = new THREE.Mesh(ball(.27, 2), glass)
+  dome.position.y = .36
+  g.add(mesh([[cyl(.22, .27, .16, 10), WOOD, [0, .08, 0]], [cyl(.2, .2, .05, 10), SNOW, [0, .19, 0]], [cone(.12, .18, 6), '#2f6650', [0, .32, 0]], [cone(.09, .16, 6), '#438a69', [0, .43, 0]], [ball(.035, 0), '#f2c53d', [0, .53, 0]]]), dome)
   return g
 }
 

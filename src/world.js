@@ -3,9 +3,9 @@ import * as THREE from 'three'
 import { TOOLS, ballRadius, ballLength } from './field.js'
 import { FIGURES } from './codec.js'
 import * as M from './models.js'
+import { TREASURES, stepLoot, dropLoot, still } from './loot.js'
 import { drawCard, loadImage } from './polaroid.js'
 
-export const TREASURES = ['coin', 'bell', 'acorn', 'mitten', 'key']
 const SIZE = { duck: .42, rabbit: .42, pine: .3, lantern: .34, ball: .3, card: .6 }
 const FADE = [0, 1 / 720, 1 / 80] // 每秒覆雪速度：停、小雪、大雪
 export const PRESS = 1.05 // 雪夹一次动作的时长
@@ -21,6 +21,7 @@ export class World {
   group = 1
   melting = 0
   fadeAcc = 0
+  loot = true // 扫雪时是否会扫出东西
 
   constructor(stage, field, sound) {
     Object.assign(this, { stage, field, sound })
@@ -69,6 +70,7 @@ export class World {
     const o = this.objs.find(o => o.fig === 'ball' && Math.hypot(o.x - pen.x, o.z - pen.z) < .006)
     if (!o) return null
     if (o.hop) this.stepHop(o, 9)
+    if (o.act) still(o)
     const mesh = o.meshes.pop(), r = o.balls.pop(), last = o.meshes.at(-1)
     pen.len = ballLength(r)
     o.node.remove(mesh, ...(o.dress || [])); o.dress = null
@@ -144,8 +146,9 @@ export class World {
     const x = ev.x / 100, z = ev.z / 100, { fig } = ev
     if (fig === 'firework') { if (live) this.launch(x, z); return }
     if (fig === 'card') return this.placeCard(ev, live)
-    const node = M.figure(fig), o = this.add(fig, x, z, node, live, { g: ev.g })
-    node.rotation.y = yaw(fig, ev.r)
+    const node = M.figure(fig), o = this.add(fig, x, z, node, live, { g: ev.g, ev, yaw: yaw(fig, ev.r) })
+    node.rotation.y = o.yaw
+    node.userData.obj = o
     if (SIZE[fig]) this.field.carve(x, z, x, z, SIZE[fig], .05, .05)
     if (live && (fig === 'duck' || fig === 'rabbit')) {
       o.mold = M.mold(fig)
@@ -179,6 +182,7 @@ export class World {
     this.objs.splice(this.objs.indexOf(o), 1)
     this.stage.scene.remove(o.node)
     if (o.mold) this.stage.scene.remove(o.mold)
+    dropLoot(this, o)
     o.node.free?.()
     if (poof) { this.stage.puff(o.x, o.z, 26, 1.5); this.sound.poof() }
     this.lampsDirty = true
@@ -189,10 +193,10 @@ export class World {
     this.drop(o, true)
   }
 
-  /* ---- 扫帚：扫走摆件；每片新雪下埋着两件小东西，扫到会露出来，再扫一下就清掉 ---- */
+  /* ---- 扫帚：扫走摆件；每片新雪下埋着三件小东西，扫到会露出来，再扫一下就清掉 ---- */
 
   bury() {
-    this.hidden = [...TREASURES].sort(() => Math.random() - .5).slice(0, 2).map(fig => ({ fig, x: (Math.random() - .5) * 9, z: Math.random() * 6 - 3.2 }))
+    this.hidden = [...TREASURES].sort(() => Math.random() - .5).slice(0, 3).map(fig => ({ fig, x: (Math.random() - .5) * 9, z: Math.random() * 6 - 3.2 }))
   }
 
   // 扫过的线段从 (x-dx, z-dz) 到 (x, z)
@@ -200,7 +204,7 @@ export class World {
     const live = !this.rebuilding, l2 = dx * dx + dz * dz || 1e-9
     const gap = o => { const t = Math.max(0, Math.min(1, ((x - o.x) * dx + (z - o.z) * dz) / l2)); return Math.hypot(x - t * dx - o.x, z - t * dz - o.z) }
     for (const o of [...this.objs]) if (o.fig !== 'card' && !(g && o.g === g) && gap(o) < .5) this.drop(o, live)
-    if (!live || this.playing) return
+    if (!live || this.playing || !this.loot) return
     for (const h of this.hidden) if (gap(h) < .4) {
       this.hidden.splice(this.hidden.indexOf(h), 1)
       const o = this.place({ fig: h.fig, x: Math.round(h.x * 100), z: Math.round(h.z * 100), r: Math.random() * 255 | 0, g })
@@ -326,7 +330,7 @@ export class World {
         this.field.fade(Math.exp(-k))
       }
     }
-    for (const o of this.objs) this.animate(o, dt)
+    for (const o of [...this.objs]) this.animate(o, dt)
     this.stepShows(dt)
     if (this.lampsDirty) {
       this.lampsDirty = false
@@ -345,7 +349,7 @@ export class World {
     }
     if (this.melting) return
     if (o.hop) this.stepHop(o, dt)
-    if (o.age > 2) return
+    if (stepLoot(this, o, dt) || o.age > 2) return
     o.age += dt
     const t = o.age
     if (o.mold) return this.press(o, t)
@@ -359,7 +363,7 @@ export class World {
     if (o.found && t < FALL) { // 旋转着弹出雪面，边飞边掉火花
       const k = t / FALL
       o.node.position.y = 5.6 * k * (1 - k) - .3 * (1 - k)
-      o.node.rotation.y = (1 - k) * (1 - k) * 13
+      o.node.rotation.y = o.yaw + (1 - k) * (1 - k) * 13
       o.node.scale.setScalar(Math.min(1, .3 + k * 4) * (1 + .7 * Math.sin(Math.PI * k)))
       if (Math.random() < dt * 40) this.stage.spark(o.x + (Math.random() - .5) * .4, o.node.position.y + .2, o.z + (Math.random() - .5) * .4, 0, -.3, 0, .45, 0, Math.random() < .6 ? GOLD : WHITE)
       return

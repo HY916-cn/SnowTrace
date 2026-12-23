@@ -2,6 +2,18 @@
 const PAL = { k: '#1d2333', w: '#ffffff', s: '#f3c199', r: '#cf3b34', b: '#8a5a3a', d: '#5b3a28', B: '#6c97dc', c: '#a9c8ea', y: '#f2c53d', g: '#3f7d5a', p: '#f08fa0', o: '#e8833a', t: '#d9b36c', n: '#9aa6ba', e: '#dfe6f2' }
 
 const ART = {
+  arrow: `
+kk......
+kwk.....
+kwwk....
+kwwwk...
+kwwwwk..
+kwwwwwk.
+kwwwkkkk
+kwkwwk..
+kk.kwwk.
+...kwwk.
+....kk..`,
   stick: `
 .............kk.
 ............kbbk
@@ -437,6 +449,34 @@ BB...BB...BB....
 ...keeekkeerr...
 ....keekkeekrr..
 .....kkkkkk..rr.`,
+  loot1: `
+................
+...kkkkkkkkkk...
+..kbbbbbbbbbbk..
+.kbbbbbbbbbbbbk.
+.kbbbbbbbbbbbbk.
+.kkkkkkyykkkkkk.
+.kyyyyyyyyyyyyk.
+.kkkkkkyykkkkkk.
+.kbbbbyyyybbbbk.
+.kbbbbbyybbbbbk.
+.kbbbbbbbbbbbbk.
+.kddddddddddddk.
+.kkkkkkkkkkkkkk.`,
+  loot0: `
+................
+...kkkkkkkkkk...
+..knnnnnnnnnnkr.
+.knnnnnnnnnnnrk.
+.knnnnnnnnnnrnk.
+.kkkkkkeekkrkkk.
+.keeeeeeeereeek.
+.kkkkkkeerkkkkk.
+.knnnneereennnk.
+.knnnnnrennnnnk.
+.knnnnrnnnnnnnk.
+.kkkkrkkkkkkkkk.
+....r...........`,
   snd1: `
 ................
 .......kk.......
@@ -469,9 +509,9 @@ BB...BB...BB....
 ................`,
 }
 
-export function icon(name) {
+export function icon(name, px = 1) {
   const c = document.createElement('canvas'), g = c.getContext('2d')
-  c.width = c.height = 16
-  ART[name].trim().split('\n').forEach((row, y) => [...row].forEach((p, x) => { if (PAL[p]) { g.fillStyle = PAL[p]; g.fillRect(x, y + 1, 1, 1) } }))
+  c.width = c.height = 16 * px
+  ART[name].trim().split('\n').forEach((row, y) => [...row].forEach((p, x) => { if (PAL[p]) { g.fillStyle = PAL[p]; g.fillRect(x * px, (y + 1) * px, px, px) } }))
   return c.toDataURL()
 }

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { encode, decode, pack, unpack, simplify } from '../src/codec.js'
 import { Field } from '../src/field.js'
+import { TREASURES } from '../src/loot.js'
 import { unpackStrokes } from '../src/strokes.js'
 import { thin, trace } from '../src/glyph.js'
 
@@ -54,4 +55,9 @@ test('汉字按规范笔顺：先横后竖，走之底最后写', () => {
   assert.ok(heng.at(-1)[0] - heng[0][0] > .5 && shu.at(-1)[1] - shu[0][1] > .5)
   assert.deepEqual([...'雪迹我火国'].map(c => of(c).length), [11, 9, 7, 4, 8])
   assert.ok(of('迹').at(-1).at(-1)[0] > .3) // 末笔平捺收在右下
+})
+
+test('每种掉落物都能随雪信寄出并还原', () => {
+  const events = TREASURES.map((fig, i) => ({ fig, x: i * 50 - 200, z: 60 - i * 20, r: i }))
+  assert.deepEqual(unpack(pack({ events, sky: 1, weather: 0 })).events, events)
 })

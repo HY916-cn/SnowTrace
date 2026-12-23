@@ -1,6 +1,6 @@
 // 雪信编码：事件 → 紧凑字节 → deflate → base64url，全部放进链接的 # 之后。
 export const STROKES = ['stick', 'broom', 'ball', 'cat', 'dog', 'goose', 'boot', 'twig']
-export const FIGURES = ['duck', 'rabbit', 'pine', 'lantern', 'firework', 'coin', 'bell', 'acorn', 'mitten', 'key']
+export const FIGURES = ['duck', 'rabbit', 'pine', 'lantern', 'firework', 'coin', 'bell', 'acorn', 'mitten', 'key', 'mole', 'box', 'globe']
 const VERSION = 1, MAX_BYTES = 200_000, MAX_EVENTS = 3000, MAX_POINTS = 60_000
 const LIMX = 1300, LIMZ = 900
 

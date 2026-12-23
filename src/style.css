@@ -3,9 +3,9 @@
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #cfdcee; color: var(--ink); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent }
 body { position: fixed; inset: 0 }
 [hidden] { display: none !important }
-#c { position: fixed; left: 0; top: 0; display: block; touch-action: none; image-rendering: pixelated }
-#c.tool { cursor: none }
+#c { position: fixed; left: 0; top: 0; display: block; touch-action: none; image-rendering: pixelated; cursor: var(--arrow, default) }
 #c.grab { cursor: grab }
+#c.poke { cursor: pointer }
 
 .bar { position: fixed; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; touch-action: manipulation }
 #tools { bottom: max(12px, env(safe-area-inset-bottom)) }
@@ -53,7 +53,7 @@ dialog::backdrop { background: #1d233380 }
   .bar { gap: 0 }
   .gap { display: none }
   #tools { width: calc(var(--b) * 8); flex-wrap: wrap; bottom: max(6px, env(safe-area-inset-bottom)) }
-  #top { right: 50%; transform: translateX(50%); width: max-content; --b: min(44px, calc((100vw - 8px) / 9)) }
+  #top { right: 50%; transform: translateX(50%); width: max-content; --b: min(44px, calc((100vw - 8px) / 10)) }
   #write { right: 12px; left: 12px }
   #write input { flex: 1; width: 0 }
   #toast { bottom: calc(max(6px, env(safe-area-inset-bottom)) + 104px) }
