@@ -1,0 +1,57 @@
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { encode, decode, pack, unpack, simplify } from '../src/codec.js'
+import { Field } from '../src/field.js'
+import { unpackStrokes } from '../src/strokes.js'
+import { thin, trace } from '../src/glyph.js'
+
+const letter = {
+  sky: 3, weather: 1,
+  events: [{ tool: 'stick', p: [-1100, -600, 0, 90, 1100, 600] }, { fig: 'lantern', x: -30, z: 210, r: 200 }, { tool: 'cat', p: [5, 5] }],
+}
+
+test('雪信往返无损', async () => assert.deepEqual(await decode(await encode(letter)), letter))
+
+test('拒绝损坏或越界的雪信', async () => {
+  const b = pack(letter)
+  assert.throws(() => unpack(b.subarray(0, b.length - 3)))
+  assert.throws(() => unpack(pack({ ...letter, events: [{ tool: 'stick', p: [9000, 0] }] })))
+  await assert.rejects(decode('not-a-letter'))
+})
+
+test('简化保留拐角、去掉共线点', () => assert.deepEqual(simplify([0, 0, 50, 0, 100, 0, 100, 100]), [0, 0, 100, 0, 100, 100]))
+
+test('落笔下凹且两侧起沿，覆雪后变浅', () => {
+  const f = new Field(), pen = f.pen('stick', -1, 0)
+  f.move(pen, 1, 0)
+  assert.ok(f.at(0, 0) < -.1)
+  assert.ok(f.at(0, .16) > 0)
+  const deep = f.at(0, 0)
+  f.fade(.5)
+  assert.ok(Math.abs(f.at(0, 0) - deep / 2) < 1e-6)
+})
+
+test('足印与路径细分方式无关', () => {
+  const a = new Field(), b = new Field()
+  a.move(a.pen('cat', -2, 0), 2, 0)
+  const pen = b.pen('cat', -2, 0)
+  for (let x = -1.9; x < 2.05; x += .1) b.move(pen, x, 0)
+  let diff = 0
+  for (let i = 0; i < a.h.length; i++) if (Math.abs(a.h[i] - b.h[i]) > .02) diff++
+  assert.ok(diff < 40, `差异 ${diff} 格`)
+})
+
+test('十字字形还原为两笔', () => {
+  const S = 60, g = new Uint8Array(S * S)
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if ((Math.abs(x - 30) < 4 && y > 5 && y < 55) || (Math.abs(y - 30) < 4 && x > 5 && x < 55)) g[y * S + x] = 1
+  assert.equal(trace(thin(g, S), S).length, 2)
+})
+
+test('汉字按规范笔顺：先横后竖，走之底最后写', () => {
+  const of = ch => unpackStrokes(JSON.parse(readFileSync(`public/strokes/${(ch.codePointAt(0) >> 8).toString(16)}.json`))[ch])
+  const [heng, shu] = of('十')
+  assert.ok(heng.at(-1)[0] - heng[0][0] > .5 && shu.at(-1)[1] - shu[0][1] > .5)
+  assert.deepEqual([...'雪迹我火国'].map(c => of(c).length), [11, 9, 7, 4, 8])
+  assert.ok(of('迹').at(-1).at(-1)[0] > .3) // 末笔平捺收在右下
+})

@@ -1,0 +1,81 @@
+<div align="center">
+
+# 雪迹 · SnowTrace
+
+**一片刚落的雪，拿根树枝写点什么。**
+
+[![Three.js](https://img.shields.io/badge/Three.js-0.188-000000?logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
+[![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-F7DF1E?logo=javascript&logoColor=black)](https://developer.mozilla.org/docs/Web/JavaScript)
+
+低分辨率 3D、16 位抖动与像素图标，<br/>
+在浏览器里写字、踩脚印、堆雪人、拍一张拍立得。
+
+![雪夜里的「雪迹」二字，旁边有雪人、冰灯、雪鸭、相片和路过的狐狸](docs/preview.png)
+
+</div>
+
+---
+
+## 核心特性
+
+- **树枝写字**：笔画会压出凹痕、挤起雪沿，明暗随日光方向变化；越过边界时笔迹贴边继续。
+- **按笔顺代写**：输入一句话，树枝按规范笔顺逐笔写出，收录 9574 个汉字；字母、标点和未收录的字由字形骨架推算。
+- **滚雪球堆雪人**：雪球越滚越大，松手后可以抓起来接着滚；拖到另一颗上叠放，三颗就是雪人。
+- **脚印与摆件**：猫爪、狗爪、雁足、靴子；雪鸭、雪兔、小松树、冰灯和烟花。
+- **拍立得**：按快门掉出一张会显影的相片，也可以放入自己的照片，自动转成像素风。
+- **时辰与天气**：清晨、白天、黄昏、极光夜；雪停、小雪、大雪。雪会慢慢盖住字迹，离开期间也在下。
+- **雪信**：整片雪地编码进链接，对方打开会看到书写的全过程。
+
+## 玩法说明
+
+| 想做的事 | 操作 |
+| --- | --- |
+| 导出照片 | 点「拍立得」→ 点开雪地上的相片 → 「存图」，得到 PNG |
+| 放入自己的照片 | 点「塞张相片」选择图片，或直接把图片拖进页面 |
+| 挪动或收走相片 | 按住拖动；点开后选「收走」 |
+| 挖出埋着的小物件 | 用扫帚扫雪，每片新雪下埋着两件；再扫一下即可清掉 |
+| 关闭路过的动物 | 点右上角的狐狸图标，选择会被记住 |
+| 撤销 / 重来 | 「撤销」或 <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd>；「新雪」铺平整片雪地 |
+| 录下过程 | 点「录像」开始，再点一次结束并保存视频 |
+
+雪地、相片与设置只保存在当前浏览器。「寄出」的链接不包含相片。
+
+## 本地开发
+
+需要 Node.js 22.12 或更高版本。
+
+```bash
+git clone https://github.com/HY916-cn/SnowTrace.git
+cd SnowTrace
+npm install
+npm run dev
+```
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm test` | 验证雪面高度场、笔顺数据与雪信编码 |
+| `npm run build` | 输出静态站点到 `dist/`，可部署到任意静态托管 |
+| `npm run strokes` | 从 `hanzi-writer-data` 重新生成笔顺分片 |
+
+## 仓库结构
+
+```text
+src/
+  main.js        输入、工具条、主循环
+  world.js       事件列表、摆件、雪球、撤销、存档、回放
+  field.js       雪面高度场：刻痕、足印、清扫、覆雪
+  stage.js       three.js 场景、雪面着色器、天空、像素后期
+  models.js      低模            icons.js     像素图标
+  glyph.js       代写排版        strokes.js   笔顺数据读取
+  codec.js       雪信编码        polaroid.js  相片
+  visitors.js    狐狸与大雁      sound.js     合成音效
+public/strokes/  笔顺分片，按需加载
+scripts/         笔顺数据生成脚本
+test/            单元测试
+```
+
+## 致谢
+
+- 视觉风格参考 [ooak records 的 Snowfield](https://ooak-records.com/)，代码、模型、图标与声音为本项目自制。
+- 笔顺数据来自 [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) 与 [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data)，依 [Arphic Public License](public/strokes/ARPHICPL.TXT) 使用。

@@ -1,0 +1,20 @@
+{
+  "name": "snowtrace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test",
+    "strokes": "node scripts/strokes.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "hanzi-writer-data": "^2.0.1",
+    "vite": "^8.4.5"
+  }
+}

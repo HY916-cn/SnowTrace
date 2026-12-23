@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>雪迹</title>
+<meta name="description" content="一片刚落的雪，拿根树枝写点什么。">
+<meta name="theme-color" content="#b4cbea">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="c" role="img" aria-label="一片新雪。按住拖动书写，工具在下方。"></canvas>
+<nav class="bar" id="top" aria-label="功能"></nav>
+<nav class="bar" id="tools" aria-label="工具"></nav>
+<form class="win" id="write" hidden>
+  <input name="t" maxlength="24" autocomplete="off" aria-label="要写在雪上的字" placeholder="写点什么">
+  <button>写</button>
+</form>
+<dialog id="photo" aria-label="相片">
+  <div class="print">
+    <img alt="拍立得相片">
+    <input maxlength="12" autocomplete="off" aria-label="相片上的字" placeholder="写点什么">
+  </div>
+  <div class="win row">
+    <button data-a="save">存图</button><button data-a="drop">收走</button><button data-a="close">放回</button>
+  </div>
+</dialog>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<div id="toast" class="win" role="status" hidden></div>
+<div id="flash"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

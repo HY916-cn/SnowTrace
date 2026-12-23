@@ -1,0 +1,59 @@
+:root { color-scheme: light; --ink: #1d2333; --i: 32px; --b: 44px }
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #cfdcee; color: var(--ink); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent }
+body { position: fixed; inset: 0 }
+[hidden] { display: none !important }
+#c { position: fixed; left: 0; top: 0; display: block; touch-action: none; image-rendering: pixelated }
+#c.tool { cursor: none }
+#c.grab { cursor: grab }
+
+.bar { position: fixed; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; touch-action: manipulation }
+#tools { bottom: max(12px, env(safe-area-inset-bottom)) }
+#top { top: max(8px, env(safe-area-inset-top)); left: auto; right: 10px; transform: none }
+.gap { width: 12px }
+.bar button { position: relative; flex: none; width: var(--b); height: var(--b); padding: 0; display: grid; place-items: center; background: transparent; border: 2px solid transparent; cursor: pointer }
+.bar img { width: var(--i); height: var(--i); image-rendering: pixelated; filter: drop-shadow(2px 2px 0 #1d233366); pointer-events: none }
+.bar button[aria-pressed=true] { background: #ffffffe0; border-color: var(--ink); box-shadow: 3px 3px 0 #1d233366 }
+.bar button:active img { transform: translateY(2px) }
+.bar button.rec img { animation: blink 1s steps(2) infinite }
+:focus-visible { outline: 2px dashed #0a2a8a; outline-offset: 1px }
+@media (hover: hover) {
+  .bar button:hover img { transform: translateY(2px) }
+  .bar button::after { content: attr(aria-label); position: absolute; left: 50%; bottom: calc(100% + 7px); transform: translateX(-50%); padding: 2px 7px; background: #fff; border: 1px solid var(--ink); font-size: 12px; white-space: nowrap; pointer-events: none; opacity: 0 }
+  #top button::after { bottom: auto; top: calc(100% + 5px) }
+  #top button:last-child::after { left: auto; right: 0; transform: none }
+  .bar button:hover::after, .bar button:focus-visible::after { opacity: 1 }
+}
+@keyframes blink { 50% { opacity: .2 } }
+
+.win { background: #fff; border: 1px solid var(--ink); box-shadow: 3px 3px 0 #1d233366 }
+.win button { font: inherit; min-height: 40px; padding: 3px 16px; background: #fff; color: var(--ink); border: 0; border-left: 1px solid var(--ink); cursor: pointer }
+.win button:first-child { border-left: 0 }
+.win button:hover { background: #e9eff8 }
+.win button:active { background: var(--ink); color: #fff }
+#write { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 54px); right: 12px; display: flex }
+#write input { width: 220px; padding: 0 12px; border: 0; font: inherit; font-size: 16px; color: inherit; background: none; user-select: text; -webkit-user-select: text }
+#toast { position: fixed; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 62px); transform: translateX(-50%); padding: 7px 14px; white-space: nowrap; pointer-events: none }
+#flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none }
+#flash.go { animation: flash .5s steps(6) }
+@keyframes flash { from { opacity: 1 } }
+
+dialog { border: 0; padding: 12px; background: none; overflow: visible; margin: auto }
+dialog::backdrop { background: #1d233380 }
+.print { position: relative; width: min(376px, 82vw, calc((100dvh - 130px) * .847)); rotate: -1.5deg; filter: drop-shadow(6px 6px 0 #1d233366) }
+.print img { display: block; width: 100%; image-rendering: pixelated }
+.print input { position: absolute; left: 8%; right: 8%; bottom: 7%; width: 84%; height: 18%; border: 0; background: none; text-align: center; color: #2b3350; font: 32px "Kaiti SC", STKaiti, KaiTi, "PingFang SC", sans-serif; user-select: text; -webkit-user-select: text }
+.print input::placeholder { color: #2b335055 }
+.row { display: flex; width: max-content; margin: 22px auto 0 }
+
+@media (max-width: 760px) {
+  :root { --b: min(44px, calc((100vw - 8px) / 8)); --i: 24px }
+  .bar { gap: 0 }
+  .gap { display: none }
+  #tools { width: calc(var(--b) * 8); flex-wrap: wrap; bottom: max(6px, env(safe-area-inset-bottom)) }
+  #top { right: 50%; transform: translateX(50%); width: max-content; --b: min(44px, calc((100vw - 8px) / 9)) }
+  #write { right: 12px; left: 12px }
+  #write input { flex: 1; width: 0 }
+  #toast { bottom: calc(max(6px, env(safe-area-inset-bottom)) + 104px) }
+}
+@media (prefers-reduced-motion: reduce) { #flash.go, .bar button.rec img { animation: none } }

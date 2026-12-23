@@ -1,0 +1,4 @@
+笔顺与笔画中线提取自 hanzi-writer-data（源自 Make Me a Hanzi，字形出自文鼎科技字体），
+本目录只保留笔画中线，并改为压缩的分片格式；依 Arphic Public License 使用与再分发，全文见同目录 ARPHICPL.TXT。
+https://github.com/chanind/hanzi-writer-data
+https://github.com/skishore/makemeahanzi

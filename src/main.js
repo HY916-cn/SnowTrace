@@ -1,0 +1,384 @@
+import { Field } from './field.js'
+import { createStage } from './stage.js'
+import { World, Player, HOVER, PRESS, yaw } from './world.js'
+import { Visitors } from './visitors.js'
+import { Sound } from './sound.js'
+import { icon } from './icons.js'
+import { writeText } from './glyph.js'
+import { encode, decode } from './codec.js'
+import { develop, drawCard, fromFile, loadImage } from './polaroid.js'
+import * as M from './models.js'
+
+const $ = s => document.querySelector(s)
+const KEY = 'snowtrace', calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+const canvas = $('#c'), field = new Field(), sound = new Sound(), stage = createStage(canvas, field)
+const world = new World(stage, field, sound), visitors = new Visitors(world)
+const player = new Player(world, () => afterPlay?.())
+
+const TOOLS = [
+  ['stick', '树枝'], ['broom', '扫帚'], null,
+  ['ball', '滚雪球'], ['cat', '猫爪'], ['dog', '狗爪'], ['goose', '雁足'], ['boot', '靴子'], null,
+  ['duck', '雪鸭'], ['rabbit', '雪兔'], ['pine', '小松树'], ['lantern', '冰灯'], ['firework', '烟花'], ['photo', '塞张相片'], null,
+  ['undo', '撤销'], ['fresh', '新雪'],
+]
+const FOUND = { coin: '一枚硬币', bell: '一只铃铛', acorn: '一颗橡果', mitten: '一只手套', key: '一把钥匙' }
+const ITEMS = ['duck', 'rabbit', 'pine', 'lantern', 'firework']
+const SKY = ['清晨', '白天', '黄昏', '夜晚'], WX = ['雪停了', '小雪', '大雪']
+
+let tool = 'stick', sky = 1, weather = 1, pen = null, held = null, pointer = null, nextR = 128, idle = 0, letter = false, afterPlay = null, dirty = false
+
+/* ---- 工具条 ---- */
+
+const btn = {}
+function button(bar, id, label, art, fn) {
+  const b = document.createElement('button')
+  b.type = 'button'; b.innerHTML = '<img alt="">'
+  b.onclick = () => { sound.start(); fn() }
+  btn[id] = b; $(bar).append(b); face(id, label, art)
+}
+function face(id, label, art) { btn[id].setAttribute('aria-label', label); btn[id].firstChild.src = icon(art) }
+
+for (const t of TOOLS) {
+  if (!t) { $('#tools').append(Object.assign(document.createElement('span'), { className: 'gap' })); continue }
+  const [id, label] = t
+  button('#tools', id, label, id, { undo, fresh: () => { stopPlay(); stage.resetZoom(); world.fresh(); dirty = true }, photo: () => $('#file').click() }[id] || (() => select(id)))
+}
+button('#top', 'write', '代写', 'write', () => { const w = $('#write'); w.hidden = !w.hidden; if (!w.hidden) w.t.focus() })
+button('#top', 'replay', '回放', 'replay', replay)
+button('#top', 'snap', '拍立得', 'snap', snap)
+button('#top', 'record', '录像', 'record', record)
+button('#top', 'send', '寄出', 'send', send)
+button('#top', 'sky', '', 'sky1', () => { setSky((sky + 1) % 4); toast(SKY[sky]) })
+button('#top', 'wx', '', 'wx1', () => { setWeather((weather + 1) % 3); toast(WX[weather]) })
+button('#top', 'fox', '', 'fox1', () => { const on = visitors.toggle(); localStorage.setItem(`${KEY}-fox`, +on); showFox(); toast(on ? '小动物会来串门' : '小动物不来了') })
+button('#top', 'snd', '', 'snd1', () => { const on = sound.toggle(); face('snd', on ? '声音开' : '声音关', on ? 'snd1' : 'snd0') })
+face('snd', '声音开', 'snd1')
+function showFox() { face('fox', visitors.on ? '访客开' : '访客关', visitors.on ? 'fox1' : 'fox0') }
+visitors.on = localStorage.getItem(`${KEY}-fox`) !== '0'; showFox()
+world.onStack = n => { if (n < 3 && !player.on) toast(n === 1 ? '抓住它能接着滚；再滚一颗，拖到它上面' : '再来一颗就是雪人', 2600) }
+world.onFind = fig => toast(`雪下埋着${FOUND[fig]}，再扫一下就清掉`, 2800)
+
+function setSky(i, now) { sky = i; stage.setSky(i, now); face('sky', SKY[i], `sky${i}`) }
+function setWeather(i) { weather = i; stage.setWeather(i); face('wx', WX[i], `wx${i}`) }
+
+const cursors = {}
+function select(id) {
+  tool = id
+  shown.placed = null
+  for (const [k, b] of Object.entries(btn)) if (M.cursors[k] || ITEMS.includes(k)) b.setAttribute('aria-pressed', k === id)
+}
+function cursorOf(id) {
+  if (id === 'twig') id = 'stick'
+  if (!cursors[id]) {
+    cursors[id] = id === 'ball' ? M.snowball() : id === 'duck' || id === 'rabbit' ? M.mold(id) : ITEMS.includes(id) ? M.figure(id) : M.cursors[id]()
+    if (id === 'ball') cursors[id].scale.setScalar(.16)
+    cursors[id].rotation.order = 'YXZ'
+    cursors[id].visible = false
+    stage.scene.add(cursors[id])
+  }
+  return cursors[id]
+}
+
+let toastTimer
+function toast(text, ms = 1800) {
+  const t = $('#toast')
+  t.textContent = text; t.hidden = false
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), ms)
+}
+
+/* ---- 落笔 ---- */
+
+const objAt = (e, fig) => {
+  let n = stage.hit(e.clientX, e.clientY, world.objs.filter(o => o.fig === fig).map(o => o.node))
+  while (n && !n.userData.obj) n = n.parent
+  return n?.userData.obj
+}
+const int = v => Math.round(v * 100)
+
+canvas.addEventListener('pointerdown', e => {
+  if (e.button || pen || held) return
+  sound.start(); $('#write').hidden = true; $('#toast').hidden = true
+  if (player.on) { player.skip(); return }
+  canvas.setPointerCapture(e.pointerId)
+  pointer = stage.pick(e.clientX, e.clientY); idle = 0
+  const card = objAt(e, 'card')
+  if (card) { held = { o: card, sx: e.clientX, sy: e.clientY, at: pointer, moved: false }; return }
+  const ball = tool === 'ball' && objAt(e, 'ball')
+  if (!pointer && !ball) return
+  dirty = true
+  if (ITEMS.includes(tool)) {
+    world.place({ fig: tool, x: int(pointer.x), z: int(pointer.z), r: nextR })
+    nextR = Math.random() * 256 | 0
+    shown.placed = pointer // 移开之前收起光标，露出刚放好的东西
+    shown.hide = tool === 'duck' || tool === 'rabbit' ? PRESS : .3
+  }
+  else {
+    const { x, z } = ball || pointer
+    // dx, dz：抓住雪球时，指尖与雪球落地点之间的偏移
+    pen = { s: world.begin(tool, int(x), int(z), { g: world.group++ }), x, z, id: e.pointerId, dx: pointer ? pointer.x - x : 0, dz: pointer ? pointer.z - z : 0 }
+  }
+})
+
+canvas.addEventListener('pointermove', e => {
+  idle = 0
+  const last = (pen || held ? stage.pickEdge : stage.pick)(e.clientX, e.clientY)
+  if (held) {
+    if (Math.hypot(e.clientX - held.sx, e.clientY - held.sy) > 6) held.moved = true
+    if (held.moved && last && held.at) { world.moveCard(held.o, held.o.x + last.x - held.at.x, held.o.z + last.z - held.at.z); held.o.node.position.y = .22; dirty = true }
+    held.at = last || held.at
+    return
+  }
+  pointer = last && { ...last }
+  if (!pen) { canvas.className = objAt(e, 'card') || (tool === 'ball' && objAt(e, 'ball')) ? 'grab' : pointer ? 'tool' : ''; return }
+  if (e.pointerId !== pen.id) return
+  const batch = e.getCoalescedEvents?.() || [] // 有的浏览器会返回空列表
+  for (const c of batch.length ? batch : [e]) {
+    const p = stage.pickEdge(c.clientX, c.clientY)
+    // 轻微跟随平滑，去掉手抖
+    pen.x += (p.x - pen.dx - pen.x) * .65; pen.z += (p.z - pen.dz - pen.z) * .65
+    if (!pen.s.mesh || !overBall(e)) trail(pen.x, pen.z, .055)
+  }
+})
+
+// 滚着的雪球碰到另一颗：看画面上指着谁，或地面上挨着谁
+function overBall(e) {
+  const hit = objAt(e, 'ball'), o = hit?.balls.length < 3 ? hit : world.stackAt(pen.x, pen.z, .1)
+  if (o || pen.s.over) world.hold(pen.s, o)
+  return o
+}
+
+function trail(x, z, min) {
+  const p = pen.s.ev.p, d = Math.hypot(x - p.at(-2) / 100, z - p.at(-1) / 100)
+  if (d < min) return
+  world.move(pen.s, int(x), int(z))
+  sound.crunch(d, tool)
+  if (Math.random() < .5) stage.puff(x, z, tool === 'broom' ? 5 : 2, tool === 'broom' ? 1.3 : .7)
+}
+
+function lift(e) {
+  if (held) { const h = held; held = null; if (h.moved) { world.rebuild(); sound.thump(); stage.puff(h.o.x, h.o.z, 8) } // 重建雪面，压痕跟着相片走
+    if (!h.moved && e.type === 'pointerup') openPhoto(h.o); return }
+  if (!pen || e.pointerId !== pen.id) return
+  if (pointer && !pen.s.over) trail(pointer.x - pen.dx, pointer.z - pen.dz, .02)
+  world.end(pen.s)
+  if (pen.s.mesh) { shown.placed = pointer; shown.hide = .4 }
+  if (pen.s.ev.p.length === 2) { sound.crunch(.4, tool); stage.puff(pen.x, pen.z, 5) }
+  pen = null
+}
+canvas.addEventListener('pointerup', lift)
+canvas.addEventListener('pointercancel', lift)
+canvas.addEventListener('pointerleave', () => { if (!pen) pointer = null })
+canvas.addEventListener('contextmenu', e => e.preventDefault())
+
+function undo() {
+  if (pen) return
+  if (player.on) player.skip()
+  if (world.undo()) { sound.poof(); dirty = true }
+}
+addEventListener('keydown', e => {
+  if (e.target.matches('input')) { if (e.key === 'Escape') $('#write').hidden = true; return }
+  if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); undo() }
+})
+
+/* ---- 代写、回放、寄信 ---- */
+
+function stopPlay() { if (player.on) player.skip() }
+function play(events, seconds, extra, done) {
+  afterPlay = () => { afterPlay = null; dirty = true; done?.() }
+  player.start(events, seconds, extra)
+  if (calm) player.skip()
+}
+async function inscribe(text, done) {
+  const ev = await writeText(text, stage.area())
+  stopPlay()
+  if (pen) { world.end(pen.s); pen = null }
+  if (ev.length) play(ev, Math.min(12, 1.5 + ev.length * .22), { g: world.group++ }, done)
+}
+
+$('#write').onsubmit = e => {
+  e.preventDefault()
+  const t = e.target.t.value.trim()
+  if (!t) return
+  stopPlay(); e.target.t.value = ''; e.target.hidden = true; document.activeElement.blur()
+  stage.resetZoom()
+  inscribe(t, () => sound.chime())
+}
+
+function replay() {
+  stopPlay()
+  const ev = world.live().filter(e => !e.v)
+  if (!ev.length) return toast('雪地还是空的')
+  world.events = []; world.rebuild()
+  play(ev, 12)
+}
+
+async function send() {
+  stopPlay()
+  const all = world.live().filter(e => !e.v), ev = all.filter(e => e.fig !== 'card')
+  if (!ev.length) return toast('先在雪上写点什么')
+  // 剪贴板写入必须在点击手势内发起，因此把编码过程作为 Promise 交给它
+  const url = encode({ events: ev, sky, weather }).then(s => `${location.origin}${location.pathname}#${s}`)
+  try {
+    if (navigator.clipboard?.write && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': url.then(u => new Blob([u], { type: 'text/plain' })) })])
+    else await navigator.clipboard.writeText(await url)
+    toast(ev.length < all.length ? '链接已复制，相片留在你这里' : '链接已复制，对方会看到你一笔笔写下', 3200)
+  } catch { prompt('复制这个链接', await url) }
+}
+
+/* ---- 拍立得 ---- */
+
+function dropCard(img, fresh) {
+  const a = stage.area(), r = () => Math.random() - .5
+  world.place({ fig: 'card', x: int(r() * a.w * .75), z: int(a.cz + a.d * (.24 + Math.random() * .2)), r: Math.random() * 256 | 0, img, text: '', fresh })
+  dirty = true
+}
+function snap() {
+  if (player.on) return
+  for (const c of Object.values(cursors)) c.visible = false
+  stage.render(0) // 同一任务内读取画布，确保缓冲区仍有内容
+  const small = document.createElement('canvas')
+  small.width = canvas.width / stage.px; small.height = canvas.height / stage.px
+  const g = small.getContext('2d')
+  g.imageSmoothingEnabled = false; g.drawImage(canvas, 0, 0, small.width, small.height)
+  const img = develop(small, small.width, small.height, false)
+  sound.shutter()
+  const f = $('#flash')
+  f.className = ''; void f.offsetWidth; f.className = 'go'
+  setTimeout(() => { dropCard(img, true); toast('点开相片，可以题字、存图', 3200) }, 420)
+}
+async function addPhotos(files) {
+  for (const f of [...files].filter(f => f.type.startsWith('image/')).slice(0, 6)) {
+    try { dropCard(await fromFile(f), true) } catch { toast('这张图片打不开') }
+  }
+}
+$('#file').onchange = e => { addPhotos(e.target.files); e.target.value = '' }
+addEventListener('dragover', e => e.preventDefault())
+addEventListener('drop', e => { e.preventDefault(); addPhotos(e.dataTransfer.files) })
+
+const dlg = $('#photo')
+let open = null
+async function openPhoto(o) {
+  open = o; o.veil = 0; o.node.veil.visible = false
+  const img = await loadImage(o.ev.img)
+  dlg.querySelector('img').src = drawCard(document.createElement('canvas'), img, '', 2).toDataURL()
+  dlg.querySelector('input').value = o.ev.text
+  dlg.showModal(); dlg.querySelector('[data-a=close]').focus()
+}
+dlg.onclick = async e => {
+  const a = e.target === dlg ? 'close' : e.target.dataset.a
+  if (a === 'save') {
+    const c = drawCard(document.createElement('canvas'), await loadImage(open.ev.img), dlg.querySelector('input').value.trim(), 5)
+    c.toBlob(b => download(b, '雪迹.png'))
+  } else if (a === 'drop') { const o = open; dlg.close(); world.removeCard(o); dirty = true } else if (a) dlg.close()
+}
+dlg.querySelector('input').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) dlg.close() }
+dlg.onclose = () => {
+  if (world.objs.includes(open)) { open.ev.text = dlg.querySelector('input').value.trim(); open.paint(); dirty = true }
+  open = null
+}
+
+function download(blob, name) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name })
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+/* ---- 录像 ---- */
+
+let rec = null
+function record() {
+  if (rec) { rec.stop(); return }
+  const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported(t))
+  if (!type || !canvas.captureStream) return toast('这个浏览器不支持录像')
+  const stream = canvas.captureStream(30), chunks = []
+  for (const t of sound.tap.stream.getAudioTracks()) stream.addTrack(t)
+  rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 })
+  rec.ondataavailable = e => chunks.push(e.data)
+  rec.onstop = () => {
+    rec = null; btn.record.classList.remove('rec'); face('record', '录像', 'record')
+    stream.getVideoTracks().forEach(t => t.stop())
+    download(new Blob(chunks, { type }), `雪迹.${type.includes('mp4') ? 'mp4' : 'webm'}`)
+  }
+  rec.start(500); btn.record.classList.add('rec'); face('record', '停止录像', 'record')
+}
+
+/* ---- 主循环 ---- */
+
+const shown = { y: .4, head: 0, hide: 0 }
+function drawCursor(dt) {
+  shown.hide -= dt
+  if (shown.placed && !(pointer && Math.hypot(pointer.x - shown.placed.x, pointer.z - shown.placed.z) < .6)) shown.placed = null
+  const free = !shown.placed && pointer && !held && canvas.className !== 'grab' && shown.hide <= 0
+  const at = player.on ? player.at : pen ? { tool, x: pen.x, z: pen.z, down: true } : free ? { tool, x: pointer.x, z: pointer.z } : null
+  const id = at && (at.tool === 'twig' ? 'stick' : at.tool)
+  for (const [k, c] of Object.entries(cursors)) c.visible = k === id
+  if (!at) return
+  const c = cursorOf(id), ink = at.down ? (pen?.s || player.s)?.pen : null
+  c.visible = !(id === 'ball' && at.down)
+  let { x, z } = at, y = at.down ? (id === 'stick' ? -.1 : 0) : .3, hop = 0, head = 0, roll = 0
+
+  if (ITEMS.includes(id)) { y = HOVER; c.rotation.y = yaw(id, nextR) }
+  else if (id === 'ball') y = .5
+  else if (ink?.t.print) { // 朝行进方向，左右脚交替迈到下一个落点
+    const { t, fx, fz, side } = ink
+    head = Math.atan2(-fx, -fz)
+    if (ink.printed) {
+      const k = Math.min(1, ink.acc / t.step), off = id === 'goose' ? 0 : t.off * side * (2 * k * k * (3 - 2 * k) - 1)
+      x = ink.x - fz * off; z = ink.z + fx * off
+      hop = Math.sin(Math.PI * k) * (id === 'goose' ? .05 : .26)
+      if (id === 'goose') { c.walk((k + (side + 1) / 2) * Math.PI); roll = side * Math.sin(Math.PI * k) * .08 }
+    }
+  } else if (ink) roll = id === 'broom' ? Math.sin(ink.len * 5) * .3 : Math.sin(ink.len * 9) * .07
+  if (id === 'goose' && !ink) c.walk(null)
+
+  const ease = 1 - Math.exp(-dt * 22)
+  shown.y += (y - shown.y) * ease
+  shown.head += Math.atan2(Math.sin(head - shown.head), Math.cos(head - shown.head)) * ease
+  c.position.set(x, shown.y + hop, z)
+  if (!ITEMS.includes(id)) c.rotation.set(0, id === 'ball' ? 0 : shown.head, roll)
+}
+
+let prev = performance.now(), saveIn = 2
+function frame(now) {
+  update(Math.min(.05, (now - prev) / 1000))
+  prev = now
+  requestAnimationFrame(frame)
+}
+function update(dt) {
+  if (!pen) idle += dt
+  if (player.on) { const at = player.tick(dt); if (at?.down) sound.crunch(at.len * 2, at.tool) }
+  world.tick(dt, weather)
+  if (!calm) visitors.tick(dt, stage.area().w / 2 + .8, pointer, idle)
+  sound.tick(weather, stage.night)
+  drawCursor(dt)
+  stage.render(dt)
+  if ((saveIn -= dt) < 0) { saveIn = 2; if (dirty && !letter && !player.on && !pen) { dirty = false; world.save(KEY) } }
+}
+const persist = () => { if (!letter && !player.on) world.save(KEY) }
+addEventListener('pagehide', persist)
+document.addEventListener('visibilitychange', () => { if (document.hidden) persist() })
+addEventListener('resize', stage.resize)
+addEventListener('hashchange', () => location.reload())
+
+/* ---- 开场 ---- */
+
+async function start() {
+  const h = new Date().getHours()
+  setWeather(1); setSky(h >= 5 && h < 9 ? 0 : h >= 9 && h < 16 ? 1 : h >= 16 && h < 19 ? 2 : 3, true); select('stick')
+  requestAnimationFrame(frame)
+  if (location.hash.length > 1) {
+    try {
+      const l = await decode(location.hash.slice(1))
+      letter = true
+      setSky(l.sky, true); setWeather(l.weather)
+      stage.fit(l.events.flatMap(e => e.fig ? [[e.x / 100, e.z / 100]] : Array.from({ length: e.p.length / 2 }, (_, i) => [e.p[i * 2] / 100, e.p[i * 2 + 1] / 100])))
+      toast('有人在雪上给你留了字')
+      play(l.events, 12, {}, () => toast('接着写点什么吧', 2600))
+      return
+    } catch { toast('这封信被雪打湿了，看不清') }
+  }
+  if (world.load(KEY)) { world.group = Date.now(); return }
+  inscribe('雪迹', () => toast('按住拖动，写点什么', 4000))
+}
+start()
+
+if (import.meta.env.DEV) window.__snow = { step: s => { for (; s > 0; s -= 1 / 60) update(1 / 60) }, world, stage, visitors, player, field, select, setSky, setWeather, snap, encode }
