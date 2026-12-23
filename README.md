@@ -60,6 +60,12 @@ npm run dev
 | `npm run build` | 输出静态站点到 `dist/`，可部署到任意静态托管 |
 | `npm run strokes` | 从 `hanzi-writer-data` 重新生成笔顺分片 |
 
+用 Docker 运行，打开 `http://localhost:8013`：
+
+```bash
+docker build -t snowtrace . && docker run -d --name snowtrace -p 8013:80 snowtrace
+```
+
 ## 仓库结构
 
 ```text

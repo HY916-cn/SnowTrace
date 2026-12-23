@@ -1,0 +1,9 @@
+.git
+.claude
+.DS_Store
+node_modules
+dist
+docs
+test
+Dockerfile
+.dockerignore
