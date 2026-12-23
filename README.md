@@ -35,7 +35,7 @@
 - **拍立得**：拍完直接题字，再选放进雪地、存图或丢弃；放下的相片能拖动、缩放、旋转，也可以放入自己的照片，自动转成像素风。
 - **全屏截图**：一键导出整片雪地，画面里没有按钮和光标。
 - **时辰与天气**：清晨、白天、黄昏、极光夜；雪停、小雪、大雪。雪会慢慢盖住字迹，离开期间也在下。
-- **声音**：划雪、扫雪、滚球的声音跟着手速变化，脚印一步一响；背景是一首随时辰变慢的钢琴小曲，全部由代码合成。
+- **声音**：雪声来自真实录音，划雪、扫雪、滚球跟着手速变化，脚印一步一响；背景是一首钢琴小曲，入夜后放慢，由代码合成。
 - **手机与平板**：双指缩放旋转，摆件按住看准、松手放下，手写笔书写时忽略手掌；横竖屏各有布局。
 - **雪信**：整片雪地编码进链接，对方打开会看到书写的全过程。
 
@@ -73,6 +73,7 @@ npm run dev
 | `npm test` | 验证雪面高度场、笔顺数据与雪信编码 |
 | `npm run build` | 输出静态站点到 `dist/`，可部署到任意静态托管 |
 | `npm run strokes` | 从 `hanzi-writer-data` 重新生成笔顺分片 |
+| `npm run sounds -- <录音 613849> <录音 378056>` | 从两段原始录音重新切出雪声，需要 ffmpeg |
 
 用 Docker 运行，打开 `http://localhost:8013`：
 
@@ -93,18 +94,20 @@ src/
   hand.js        手写字形        fonts.js     手写字体加载
   codec.js       雪信编码        polaroid.js  相片
   visitors.js    狐狸与大雁      sound.js     音效与混音
-  dsp.js         声音素材合成    music.js     背景乐曲
+  dsp.js         琴声与风声合成  music.js     背景乐曲
+  snow.mp3       雪声录音切片    clips.json   切片位置
   loot.js        雪下的小物件与各自的反应
 public/strokes/  笔顺分片，按需加载
-scripts/         笔顺数据生成脚本
+scripts/         笔顺数据与雪声切片的生成脚本
 test/            单元测试
 ```
 
 ## 致谢
 
-- 视觉风格参考 [ooak records 的 Snowfield](https://ooak-records.com/)，代码、模型、图标与声音为本项目自制。
+- 视觉风格参考 [ooak records 的 Snowfield](https://ooak-records.com/)，代码、模型、图标与乐曲为本项目自制。
 - 笔顺数据来自 [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) 与 [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data)，依 [Arphic Public License](public/strokes/ARPHICPL.TXT) 使用。
 - 界面与相片题字使用[小赖字体](https://github.com/lxgw/kose-font)，依 [SIL Open Font License 1.1](public/FONT-LICENSE.txt) 使用，分片来自 [@chinese-fonts/xiaolai](https://www.npmjs.com/package/@chinese-fonts/xiaolai)。
+- 雪声剪自 Freesound 上的 [Footsteps_Mountain_Boots_Snow_Walk_Mono](https://freesound.org/s/613849/)（Nox_Sound）与 [sfx_snow_footstep-01](https://freesound.org/s/378056/)（bajko），均为 CC0。
 
 ---
 

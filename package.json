@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "strokes": "node scripts/strokes.mjs"
+    "strokes": "node scripts/strokes.mjs",
+    "sounds": "node scripts/sounds.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
