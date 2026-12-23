@@ -222,7 +222,13 @@ async function send() {
     if (navigator.clipboard?.write && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': url.then(u => new Blob([u], { type: 'text/plain' })) })])
     else await navigator.clipboard.writeText(await url)
     toast(ev.length < all.length ? '链接已复制，相片留在你这里' : '链接已复制，对方会看到你一笔笔写下', 3200)
-  } catch { prompt('复制这个链接', await url) }
+  } catch { // 剪贴板不可用时，把链接选中供手动复制
+    const box = $('#link'), input = box.querySelector('input')
+    input.value = await url
+    if (!box.open) box.showModal()
+    input.focus(); input.select()
+    toast('复制这个链接发给对方', 3200)
+  }
 }
 
 /* ---- 拍立得 ---- */

@@ -31,6 +31,8 @@ body { position: fixed; inset: 0 }
 .win button:first-child { border-left: 0 }
 .win button:hover { background: #e9eff8 }
 .win button:active { background: var(--ink); color: #fff }
+#link form { display: flex; width: min(420px, 86vw) }
+#link input { flex: 1; min-width: 0; padding: 0 12px; border: 0; font: inherit; font-size: 16px; color: inherit; background: none; user-select: text; -webkit-user-select: text }
 #write { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 54px); right: 12px; display: flex }
 #write input { width: 220px; padding: 0 12px; border: 0; font: inherit; font-size: 16px; color: inherit; background: none; user-select: text; -webkit-user-select: text }
 #toast { position: fixed; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 62px); transform: translateX(-50%); padding: 7px 14px; white-space: nowrap; pointer-events: none }
