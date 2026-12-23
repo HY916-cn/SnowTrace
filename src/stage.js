@@ -11,6 +11,8 @@ const SKIES = [ // 晨、昼、昏、夜
 ]
 const parse = s => ({ top: new THREE.Color(s.top), hor: new THREE.Color(s.hor), sun: new THREE.Color(s.sun), sky: new THREE.Color(s.sky), gnd: new THREE.Color(s.gnd), dir: new THREE.Vector3(...s.dir).normalize(), si: s.si, hi: s.hi, night: s.night })
 const PRESETS = SKIES.map(parse)
+// 长焦、较低的俯角：边缘的物体不会向外歪
+const FOV = 26, PITCH = 36 * Math.PI / 180, SPAN = Math.tan(FOV * Math.PI / 360)
 const FLAT = -5.6 // 这条线以外地面向下弯，露出地平线
 export const baseY = z => (z < FLAT ? -.1 * (z - FLAT) ** 2 : 0)
 
@@ -33,7 +35,7 @@ export function createStage(canvas, field) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.BasicShadowMap
   renderer.autoClear = false
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, .5, 80)
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(FOV, 1, 1, 120)
   scene.fog = new THREE.Fog('#fff', 14, 24)
 
   const sun = new THREE.DirectionalLight('#fff', 1), hemi = new THREE.HemisphereLight('#fff', '#fff', 1)
@@ -176,26 +178,25 @@ export function createStage(canvas, field) {
   const postScene = new THREE.Scene(), postCam = new THREE.Camera()
   postScene.add(post)
 
-  const cur = parse(SKIES[1])
+  const cur = parse(SKIES[1]), hit = new THREE.Vector3()
   let target = PRESETS[1], weather = 1, density = 0, time = 0, zoom = 1, W = 1, H = 1, windX = 0, smoke = 0, wantZoom = 1
-  const PITCH = Math.PI / 4
 
-  // 地面上 z 处沿视线方向的距离
-  const depth = z => (camera.position.y + camera.position.z - z) * Math.SQRT1_2
+  // 地面上 z 处，画面半宽对应的世界宽度
+  const halfAt = z => 1 / hit.set(1, 0, z).project(camera).x
 
   function aim() {
     const a = W / H, s = zoom * (a < 1 ? THREE.MathUtils.lerp(1.42, 1, Math.max(0, (a - .45) / .55)) : 1)
     camera.aspect = a
-    camera.fov = a < 1 ? 50 : 45
-    camera.position.set(0, 11.3 * s * Math.sin(PITCH), 11.3 * s * Math.cos(PITCH))
+    const dist = (a < 1 ? 5.27 : 4.68) * s / SPAN // 画面中心处的半高固定
+    camera.position.set(0, dist * Math.sin(PITCH), dist * Math.cos(PITCH))
     camera.rotation.set(-PITCH, 0, 0)
     camera.updateProjectionMatrix(); camera.updateMatrixWorld()
     // 阴影范围比可见的雪面更宽，影子才能从画面外连续移进来
-    const far = Math.tan(camera.fov * Math.PI / 360) * a * depth(FLAT), sh = sun.shadow.camera
-    sh.right = Math.max(14, far + 5); sh.left = -sh.right; sh.updateProjectionMatrix()
-    scene.fog.near = 14.5 * s; scene.fog.far = 23 * s
+    const sh = sun.shadow.camera
+    sh.right = Math.max(14, halfAt(FLAT) + 5); sh.left = -sh.right; sh.updateProjectionMatrix()
+    scene.fog.near = dist + 3.4 * s; scene.fog.far = dist + 13 * s
     // 竖屏放右侧；横屏右上角是功能图标，放左侧
-    const half = Math.tan(camera.fov * Math.PI / 360) * a * 17 * s, side = a < 1 ? 1 : -1
+    const half = halfAt(-8), side = a < 1 ? 1 : -1
     cabin.position.set(side * Math.min(.52 * half, 9), baseY(-8) - .05, -8); cabin.rotation.y = side * -.25
   }
 
@@ -210,7 +211,7 @@ export function createStage(canvas, field) {
     aim()
   }
 
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3()
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   const cast = (x, y) => { ray.setFromCamera(ndc.set(x / W * 2 - 1, 1 - y / H * 2), camera); return ray }
 
   const stage = {
@@ -224,7 +225,7 @@ export function createStage(canvas, field) {
     // 落笔途中越过书写区时，贴着边界取点
     pickEdge(x, y) {
       const p = cast(x, y).ray.intersectPlane(plane, hit), top = FLAT - .29
-      const q = p && p.z > top ? p : { x: ray.ray.direction.x / -(ray.ray.direction.y + ray.ray.direction.z) * depth(top) * Math.SQRT2, z: top }
+      const q = p && p.z > top ? { x: p.x, z: p.z } : { x: ndc.x * halfAt(top), z: top }
       return { x: THREE.MathUtils.clamp(q.x, -11.8, 11.8), z: Math.min(q.z, 7.3) }
     },
     // 物体和它投在雪上的影子是否都在画面外
@@ -234,6 +235,8 @@ export function createStage(canvas, field) {
       return off(x, y, z) && off(x - d.x / d.y * y, 0, z - d.z / d.y * y)
     },
     hit: (x, y, list) => cast(x, y).intersectObjects(list, true)[0]?.object,
+    hitPoint: (x, y, node) => cast(x, y).intersectObject(node, true)[0]?.point,
+    toScreen(x, y, z) { const v = new THREE.Vector3(x, y, z).project(camera); return [(v.x + 1) * W / 2, (1 - v.y) * H / 2] },
     // 当前画面中适合写字的矩形
     area() {
       const l = stage.pick(W * .07, H * .3) || { x: -3, z: -4 }, top = stage.pick(W / 2, H * .24) || { z: -4 }, bot = stage.pick(W / 2, H * .8) || { z: 3 }

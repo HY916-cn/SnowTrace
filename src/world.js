@@ -6,7 +6,7 @@ import * as M from './models.js'
 import { TREASURES, stepLoot, dropLoot, still } from './loot.js'
 import { drawCard, loadImage } from './polaroid.js'
 
-const SIZE = { duck: .42, rabbit: .42, pine: .3, lantern: .34, ball: .3, card: .6 }
+const SIZE = { duck: .42, rabbit: .42, pine: .3, lantern: .34, ball: .3 }
 const FADE = [0, 1 / 720, 1 / 80] // 每秒覆雪速度：停、小雪、大雪
 export const PRESS = 1.05 // 雪夹一次动作的时长
 export const HOVER = .55 // 摆件拿在手里时的高度
@@ -163,14 +163,18 @@ export class World {
   placeCard(ev, live) {
     const canvas = document.createElement('canvas'), node = M.card(canvas)
     const o = this.add('card', ev.x / 100, ev.z / 100, node, live, { ev, canvas, veil: 0 })
-    node.rotation.y = (ev.r / 255 - .5) * .7
     node.userData.obj = o
-    this.field.carve(o.x, o.z, o.x, o.z, SIZE.card, .04, .06)
-    o.paint = async () => { drawCard(canvas, await loadImage(ev.img), ev.text, 1); node.map.dispose(); node.map.needsUpdate = true }
-    o.paint()
+    o.paint = async () => { await drawCard(canvas, await loadImage(ev.img), ev.text, 1); node.map.dispose(); node.map.needsUpdate = true }
+    o.paint(); this.poseCard(o)
     if (live && ev.fresh) { o.veil = 1; node.veil.visible = true }
     delete ev.fresh
     return o
+  }
+
+  // 缩放 k 与角度 a 记在事件里，随存档保留
+  poseCard(o, a = o.ev.a ?? (o.ev.r / 255 - .5) * .7, k = o.ev.k ?? 1) {
+    o.ev.a = Number.isFinite(a) ? a : 0; o.ev.k = Math.max(.5, Math.min(3, k || 1))
+    o.node.pose(o.ev.a, o.ev.k)
   }
 
   moveCard(o, x, z) {

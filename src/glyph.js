@@ -1,6 +1,8 @@
-// 把文字变成可书写的笔画。汉字用规范笔顺数据；其余字符栅格化 → 细化为骨架 → 追踪成折线。
+// 把文字变成手写的笔画。汉字用规范笔顺数据，字母数字用单线手写字形；其余字符栅格化 → 细化为骨架 → 追踪成折线。
 import { simplify } from './codec.js'
 import { strokeOrder } from './strokes.js'
+import { handGlyph, handStroke, wobble } from './hand.js'
+import { HAND, loadHand } from './fonts.js'
 
 // Zhang–Suen 细化
 export function thin(g, S) {
@@ -88,12 +90,12 @@ let ctx
 const cache = new Map()
 async function strokesOf(ch) {
   if (cache.has(ch)) return cache.get(ch)
-  const known = await strokeOrder(ch)
-  if (known) { const g = { w: 1, s: known }; cache.set(ch, g); return g }
+  const known = handGlyph(ch) || await strokeOrder(ch).then(s => s && { w: 1, s: s.map(handStroke) })
+  if (known) { cache.set(ch, known); return known }
+  await loadHand(ch)
   if (!ctx) { const c = document.createElement('canvas'); c.width = c.height = S; ctx = c.getContext('2d', { willReadFrequently: true }) }
   ctx.clearRect(0, 0, S, S)
-  const han = /[\u2e80-\u9fff]/.test(ch) // 楷体骨架像手写；字母用无衬线体，避免衬线变成毛刺
-  ctx.font = `${S * .8}px ${han ? '"Kaiti SC","STKaiti",KaiTi,' : ''}"PingFang SC","Microsoft YaHei",sans-serif`
+  ctx.font = `${S * .8}px ${HAND}`
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
   ctx.fillText(ch, S / 2, S / 2 + 2)
   const px = ctx.getImageData(0, 0, S, S).data, g = new Uint8Array(S * S)
@@ -103,24 +105,49 @@ async function strokesOf(ch) {
   return out
 }
 
+const width = line => line.reduce((a, g) => a + g.w, 0)
+
+// 换行的最小单位：汉字逐字，英文整词；大写字母开头算新词，太长的词逐字母断开
+export function words(chars, glyphs) {
+  const units = []
+  let run = null
+  chars.forEach((c, i) => {
+    const latin = /[\p{Script=Latin}\d'’.,!?-]/u.test(c)
+    if (latin && run && !(/\p{Lu}/u.test(c) && /\p{Ll}/u.test(chars[i - 1]))) run.push(glyphs[i])
+    else units.push(run = [glyphs[i]])
+    if (!latin) run = null
+  })
+  return units.flatMap(u => (u.length > 9 ? u.map(g => [g]) : [u]))
+}
+
+// 分成不超过 rows 行，并让最宽的一行尽量窄
+export function wrap(units, rows) {
+  const fill = max => {
+    const lines = [[]]
+    for (const u of units) {
+      if (lines.at(-1).length && width(lines.at(-1)) + width(u) > max + 1e-6) lines.push([])
+      if (lines.at(-1).length || u[0].s.length) lines.at(-1).push(...u) // 行首不留空格
+    }
+    return lines.filter(l => l.length)
+  }
+  const sums = units.flatMap((_, i) => { let a = 0; return units.slice(i).map(u => (a += width(u))) }).sort((a, b) => a - b)
+  const least = Math.max(...units.map(width))
+  return fill(sums.find(m => m >= least - 1e-6 && fill(m).length <= rows))
+}
+
 // 在 box（世界坐标，中心 cx,cz，宽 w，深 d）内排版，返回树枝笔画事件。
 export async function writeText(text, box) {
   const chars = [...text.trim()].slice(0, 24)
   if (!chars.length) return []
-  const TALL = 1.28 // 抵消俯视透视造成的纵向压缩
+  const TALL = 1.5 // 抵消俯视透视造成的纵向压缩
   const glyphs = await Promise.all(chars.map(c => (c.trim() ? strokesOf(c) : { w: .5, s: [] })))
-  const total = glyphs.reduce((a, g) => a + g.w, 0)
   let best = { size: 0 }
+  const units = words(chars, glyphs)
   for (let rows = 1; rows <= 4; rows++) {
-    const size = Math.min(box.w / Math.max(1, Math.ceil(total / rows * 10) / 10), box.d / (rows * TALL), 3.2)
-    if (size > best.size + .02) best = { size, rows }
+    const lines = wrap(units, rows), size = Math.min(box.w / Math.max(1, ...lines.map(width)), box.d / (lines.length * TALL), 3.2)
+    if (size > best.size + .02) best = { size, lines }
   }
-  const { size, rows } = best, tool = size < 2.1 ? 'twig' : 'stick', lines = [[]], per = total / rows
-  let acc = 0
-  for (const g of glyphs) {
-    if (acc + g.w > per + .51 && lines.length < rows) { lines.push([]); acc = 0 }
-    lines[lines.length - 1].push(g); acc += g.w
-  }
+  const { size, lines } = best, tool = size < 2.1 ? 'twig' : 'stick'
   const wide = Math.max(...lines.map(l => l.reduce((a, g) => a + g.w, 0))), k = Math.min(size, box.w / wide)
   const events = []
   lines.forEach((line, r) => {
@@ -128,7 +155,7 @@ export async function writeText(text, box) {
     const z = box.cz + (r - (lines.length - 1) / 2) * k * TALL
     for (const g of line) {
       const cx = x + g.w * k / 2
-      for (const s of g.s) events.push({ tool, p: simplify(s.flatMap(([a, b]) => [Math.round((cx + a * k) * 100), Math.round((z + b * k * TALL) * 100)]), 1.6) })
+      for (const s of wobble(g.s)) events.push({ tool, p: simplify(s.flatMap(([a, b]) => [Math.round((cx + a * k) * 100), Math.round((z + b * k * TALL) * 100)]), 1.6) })
       x += g.w * k
     }
   })

@@ -296,8 +296,13 @@ export function card(canvas) {
   const veil = new THREE.Mesh(new THREE.PlaneGeometry(.94, .8).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#7d8f96', transparent: true }))
   face.position.y = .024; face.receiveShadow = true
   veil.position.set(0, .03, -.17); veil.visible = false
-  const tilt = new THREE.Group()
-  tilt.add(base, face, veil); tilt.rotation.x = .42; tilt.position.y = .38; tilt.scale.setScalar(1.35)
+  // 相纸始终斜倚着朝向镜头，在自己的平面内转动；抬高到最低的角刚好着地
+  const tilt = new THREE.Group(), spin = new THREE.Group()
+  spin.add(base, face, veil); tilt.add(spin); tilt.rotation.x = .42; tilt.scale.setScalar(1.35)
   g.add(tilt)
-  return Object.assign(g, { map, veil, free() { map.dispose(); face.geometry.dispose(); face.material.dispose(); veil.geometry.dispose(); veil.material.dispose(); base.geometry.dispose() } })
+  const pose = (a, k) => {
+    spin.rotation.y = a; g.scale.setScalar(k)
+    tilt.position.y = (.65 * Math.abs(Math.cos(a)) + .55 * Math.abs(Math.sin(a))) * .55 + .02
+  }
+  return Object.assign(g, { map, veil, spin, pose, free() { map.dispose(); face.geometry.dispose(); face.material.dispose(); veil.geometry.dispose(); veil.material.dispose(); base.geometry.dispose() } })
 }

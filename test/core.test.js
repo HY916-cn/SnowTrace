@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import { encode, decode, pack, unpack, simplify } from '../src/codec.js'
 import { Field } from '../src/field.js'
 import { TREASURES } from '../src/loot.js'
+import { handGlyph } from '../src/hand.js'
 import { unpackStrokes } from '../src/strokes.js'
-import { thin, trace } from '../src/glyph.js'
+import { thin, trace, words, wrap } from '../src/glyph.js'
 
 const letter = {
   sky: 3, weather: 1,
@@ -60,4 +61,25 @@ test('汉字按规范笔顺：先横后竖，走之底最后写', () => {
 test('每种掉落物都能随雪信寄出并还原', () => {
   const events = TREASURES.map((fig, i) => ({ fig, x: i * 50 - 200, z: 60 - i * 20, r: i }))
   assert.deepEqual(unpack(pack({ events, sky: 1, weather: 0 })).events, events)
+})
+
+test('代写换行：英文不拆单词，汉字均匀分行', () => {
+  const lay = (text, rows) => {
+    const chars = [...text], glyphs = chars.map(c => ({ c, w: c === ' ' ? .5 : /[a-z]/i.test(c) ? .6 : 1, s: c === ' ' ? [] : [1] }))
+    return wrap(words(chars, glyphs), rows).map(l => l.map(g => g.c).join('').trim())
+  }
+  assert.deepEqual(lay('SnowTrace', 2), ['Snow', 'Trace'])
+  assert.deepEqual(lay('SnowTrace', 3), ['Snow', 'Trace'])
+  assert.deepEqual(lay('hello my friend', 2), ['hello my', 'friend'])
+  assert.deepEqual(lay('新年快乐呀', 2), ['新年快', '乐呀'])
+  assert.deepEqual(lay('雪', 4), ['雪'])
+})
+
+test('手写字形覆盖字母、数字和常用标点，笔画都在字格内', () => {
+  for (const c of 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?-~&，。！？、♥') {
+    const g = handGlyph(c)
+    assert.ok(g && g.w > 0 && g.w < .7, c)
+    for (const [x, y] of g.s.flat()) assert.ok(Math.abs(x) < .4 && Math.abs(y) < .6, `${c} ${x},${y}`)
+  }
+  assert.equal(handGlyph('t').s.length, 2)
 })

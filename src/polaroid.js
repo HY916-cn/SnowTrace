@@ -1,4 +1,6 @@
 // 拍立得：任何画面都会缩小并抖动成像素照片，再装进白色相纸。
+import { HAND, loadHand } from './fonts.js'
+
 export const PW = 160, PH = 136
 const FRAME = { w: 188, h: 222, x: 14, y: 14 }
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -27,7 +29,8 @@ export function loadImage(url) {
   return cache.get(url)
 }
 
-export function drawCard(c, img, text = '', k = 1) {
+export async function drawCard(c, img, text = '', k = 1) {
+  if (text) await loadHand(text)
   c.width = FRAME.w * k; c.height = FRAME.h * k
   const g = c.getContext('2d')
   g.imageSmoothingEnabled = false
@@ -36,7 +39,7 @@ export function drawCard(c, img, text = '', k = 1) {
   g.drawImage(img, FRAME.x * k, FRAME.y * k, PW * k, PH * k)
   g.strokeStyle = '#1d2333'; g.lineWidth = k; g.strokeRect((FRAME.x - .5) * k, (FRAME.y - .5) * k, (PW + 1) * k, (PH + 1) * k)
   g.fillStyle = '#2b3350'; g.textAlign = 'center'; g.textBaseline = 'middle'
-  g.font = `${20 * k}px "Kaiti SC","STKaiti",KaiTi,"PingFang SC",sans-serif`
+  g.font = `${20 * k}px ${HAND}`
   g.fillText(text, c.width / 2, 186 * k, PW * k)
   return c
 }

@@ -8,10 +8,12 @@ import { writeText } from './glyph.js'
 import { encode, decode } from './codec.js'
 import { develop, drawCard, fromFile, loadImage } from './polaroid.js'
 import { TREASURES, poke } from './loot.js'
+import { HAND, loadHand } from './fonts.js'
 import * as M from './models.js'
 
 const $ = s => document.querySelector(s)
 const KEY = 'snowtrace', calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+document.documentElement.style.setProperty('--hand', HAND); loadHand('雪')
 const canvas = $('#c'), field = new Field(), sound = new Sound(), stage = createStage(canvas, field)
 const world = new World(stage, field, sound), visitors = new Visitors(world)
 const player = new Player(world, () => afterPlay?.())
@@ -49,6 +51,7 @@ for (const t of TOOLS) {
 button('#top', 'write', '代写', 'write', () => { const w = $('#write'); w.hidden = !w.hidden; if (!w.hidden) w.t.focus() })
 button('#top', 'replay', '回放', 'replay', replay)
 button('#top', 'snap', '拍立得', 'snap', snap)
+button('#top', 'shot', '截图', 'shot', screenshot)
 button('#top', 'record', '录像', 'record', record)
 button('#top', 'send', '寄出', 'send', send)
 button('#top', 'sky', '', 'sky1', () => { setSky((sky + 1) % 4); toast(SKY[sky]) })
@@ -114,13 +117,17 @@ const lootAt = e => {
 const int = v => Math.round(v * 100)
 
 canvas.addEventListener('pointerdown', e => {
+  if (held && e.pointerType === 'touch' && held.pts.size < 2) { canvas.setPointerCapture(e.pointerId); held.pts.set(e.pointerId, [e.clientX, e.clientY]); grip(); return }
   if (e.button || pen || held) return
   sound.start(); $('#write').hidden = true; $('#toast').hidden = true
   if (player.on) { player.skip(); return }
   canvas.setPointerCapture(e.pointerId)
   pointer = stage.pick(e.clientX, e.clientY); idle = 0
   const card = objAt(e, 'card')
-  if (card) { held = { o: card, sx: e.clientX, sy: e.clientY, at: pointer, moved: false }; return }
+  if (card) {
+    held = { o: card, sx: e.clientX, sy: e.clientY, turn: onCorner(e, card), moved: false, pts: new Map([[e.pointerId, [e.clientX, e.clientY]]]) }
+    grip(); return
+  }
   const loot = lootAt(e)
   if (loot) { if (poke(world, loot)) dirty = true; return }
   const ball = tool === 'ball' && objAt(e, 'ball')
@@ -141,15 +148,16 @@ canvas.addEventListener('pointerdown', e => {
 
 canvas.addEventListener('pointermove', e => {
   idle = 0
-  const last = (pen || held ? stage.pickEdge : stage.pick)(e.clientX, e.clientY)
   if (held) {
-    if (Math.hypot(e.clientX - held.sx, e.clientY - held.sy) > 6) held.moved = true
-    if (held.moved && last && held.at) { world.moveCard(held.o, held.o.x + last.x - held.at.x, held.o.z + last.z - held.at.z); held.o.node.position.y = .22; dirty = true }
-    held.at = last || held.at
+    if (!held.pts.has(e.pointerId)) return
+    held.pts.set(e.pointerId, [e.clientX, e.clientY])
+    if (Math.hypot(e.clientX - held.sx, e.clientY - held.sy) > 6 || held.pts.size > 1) held.moved = true
+    if (held.moved) handle()
     return
   }
+  const last = (pen ? stage.pickEdge : stage.pick)(e.clientX, e.clientY)
   pointer = last && { ...last }
-  if (!pen) { canvas.className = objAt(e, 'card') || (tool === 'ball' && objAt(e, 'ball')) ? 'grab' : lootAt(e) ? 'poke' : ''; return }
+  if (!pen) { const card = objAt(e, 'card'); canvas.className = card ? (onCorner(e, card) ? 'turn' : 'grab') : (tool === 'ball' && objAt(e, 'ball')) ? 'grab' : lootAt(e) ? 'poke' : ''; return }
   if (e.pointerId !== pen.id) return
   const batch = e.getCoalescedEvents?.() || [] // 有的浏览器会返回空列表
   for (const c of batch.length ? batch : [e]) {
@@ -159,6 +167,35 @@ canvas.addEventListener('pointermove', e => {
     if (!pen.s.mesh || !overBall(e)) trail(pen.x, pen.z, .055)
   }
 })
+
+/* 相片：拖中间挪动，拖角缩放并旋转，双指同时做这三件事，滚轮缩放 */
+
+function onCorner(e, o) {
+  const p = stage.hitPoint(e.clientX, e.clientY, o.node), q = p && o.node.spin.worldToLocal(p.clone())
+  return !!q && Math.abs(q.x) > .33 && Math.abs(q.z) > .42
+}
+// 当前手势的中心、跨度与角度：单指以相片中心为轴，双指取两指之间
+function span() {
+  const [p, q] = [...held.pts.values()], o = held.o, c = q ? p : stage.toScreen(o.x, .4 * o.ev.k, o.z), t = q || p
+  const mid = q ? [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] : p
+  return { len: Math.max(12, Math.hypot(t[0] - c[0], t[1] - c[1])), ang: Math.atan2(t[1] - c[1], t[0] - c[0]), at: stage.pickEdge(...mid) }
+}
+function grip() { held.ref = { ...span(), k: held.o.ev.k, a: held.o.ev.a, x: held.o.x, z: held.o.z } }
+function handle() {
+  const { o, ref, turn, pts } = held, now = span(), two = pts.size > 1
+  if (two || turn) world.poseCard(o, ref.a - (now.ang - ref.ang), ref.k * now.len / ref.len)
+  if (two || !turn) world.moveCard(o, clamp(ref.x + now.at.x - ref.at.x, 11.5), clamp(ref.z + now.at.z - ref.at.z, 7))
+  o.node.position.y = .22; dirty = true
+}
+const clamp = (v, m) => Math.max(-m, Math.min(m, v))
+canvas.addEventListener('wheel', e => {
+  e.preventDefault()
+  const o = !pen && !held && objAt(e, 'card')
+  if (!o) return
+  const d = e.deltaY || e.deltaX
+  if (e.shiftKey) world.poseCard(o, o.ev.a + d * .003); else world.poseCard(o, o.ev.a, o.ev.k * Math.exp(-d * (e.ctrlKey ? .01 : .0015)))
+  dirty = true
+}, { passive: false })
 
 // 滚着的雪球碰到另一颗：看画面上指着谁，或地面上挨着谁
 function overBall(e) {
@@ -176,8 +213,15 @@ function trail(x, z, min) {
 }
 
 function lift(e) {
-  if (held) { const h = held; held = null; if (h.moved) { world.rebuild(); sound.thump(); stage.puff(h.o.x, h.o.z, 8) } // 重建雪面，压痕跟着相片走
-    if (!h.moved && e.type === 'pointerup') openPhoto(h.o); return }
+  if (held) {
+    if (!held.pts.delete(e.pointerId)) return
+    if (held.pts.size) { held.turn = false; grip(); return } // 抬起一指后，剩下的一指继续拖动
+    const { o, moved } = held
+    held = null
+    if (moved) { o.node.position.y = 0; sound.thump(); stage.puff(o.x, o.z, 8) }
+    else if (e.type === 'pointerup') openPhoto({ o, img: o.ev.img, text: o.ev.text })
+    return
+  }
   if (!pen || e.pointerId !== pen.id) return
   if (pointer && !pen.s.over) trail(pointer.x - pen.dx, pointer.z - pen.dz, .02)
   world.end(pen.s)
@@ -253,54 +297,76 @@ async function send() {
 
 /* ---- 拍立得 ---- */
 
-function dropCard(img, fresh) {
+function dropCard(img, text = '', fresh = false) {
   const a = stage.area(), r = () => Math.random() - .5
-  world.place({ fig: 'card', x: int(r() * a.w * .75), z: int(a.cz + a.d * (.24 + Math.random() * .2)), r: Math.random() * 256 | 0, img, text: '', fresh })
+  world.place({ fig: 'card', x: int(r() * a.w * .75), z: int(a.cz + a.d * (.24 + Math.random() * .2)), r: Math.random() * 256 | 0, img, text, fresh })
   dirty = true
 }
-function snap() {
-  if (player.on) return
+// 只留雪地本身：收起手里的道具再画一帧，须在同一任务内读取画布
+function cleanFrame(k) {
   for (const c of Object.values(cursors)) c.visible = false
-  stage.render(0) // 同一任务内读取画布，确保缓冲区仍有内容
-  const small = document.createElement('canvas')
-  small.width = canvas.width / stage.px; small.height = canvas.height / stage.px
-  const g = small.getContext('2d')
-  g.imageSmoothingEnabled = false; g.drawImage(canvas, 0, 0, small.width, small.height)
-  const img = develop(small, small.width, small.height, false)
-  sound.shutter()
-  const f = $('#flash')
-  f.className = ''; void f.offsetWidth; f.className = 'go'
-  setTimeout(() => { dropCard(img, true); toast('点开相片，可以题字、存图', 3200) }, 420)
+  stage.render(0)
+  const c = document.createElement('canvas'), g = c.getContext('2d')
+  c.width = canvas.width * k; c.height = canvas.height * k
+  g.imageSmoothingEnabled = false; g.drawImage(canvas, 0, 0, c.width, c.height)
+  return c
+}
+function flash() { const f = $('#flash'); sound.shutter(); f.className = ''; void f.offsetWidth; f.className = 'go' }
+function snap() {
+  if (player.on) player.skip()
+  const small = cleanFrame(1 / stage.px), img = develop(small, small.width, small.height, false)
+  flash()
+  setTimeout(() => openPhoto({ img, text: '' }), 380)
+}
+// 整屏画面存成图片，至少放大到 1920 像素宽，像素边缘保持锐利
+function screenshot() {
+  const c = cleanFrame(Math.max(1, Math.ceil(1920 / canvas.width)))
+  flash()
+  c.toBlob(b => download(b, 'SnowTrace-screenshot.png'))
 }
 async function addPhotos(files) {
-  for (const f of [...files].filter(f => f.type.startsWith('image/')).slice(0, 6)) {
-    try { dropCard(await fromFile(f), true) } catch { toast('这张图片打不开') }
+  const list = [...files].filter(f => f.type.startsWith('image/')).slice(0, 6)
+  for (const f of list) {
+    try { const img = await fromFile(f); if (list.length === 1) openPhoto({ img, text: '' }); else dropCard(img, '', true) } catch { toast('这张图片打不开') }
   }
 }
 $('#file').onchange = e => { addPhotos(e.target.files); e.target.value = '' }
 addEventListener('dragover', e => e.preventDefault())
-addEventListener('drop', e => { e.preventDefault(); addPhotos(e.dataTransfer.files) })
+addEventListener('drop', e => { e.preventDefault(); if (!dlg.open) addPhotos(e.dataTransfer.files) })
 
-const dlg = $('#photo')
+// 相片窗口：刚拍好的（没有 o）与已经在雪地里的（o）共用
+const dlg = $('#photo'), caption = dlg.querySelector('input')
 let open = null
-async function openPhoto(o) {
-  open = o; o.veil = 0; o.node.veil.visible = false
-  const img = await loadImage(o.ev.img)
-  dlg.querySelector('img').src = drawCard(document.createElement('canvas'), img, '', 2).toDataURL()
-  dlg.querySelector('input').value = o.ev.text
-  dlg.showModal(); dlg.querySelector('[data-a=close]').focus()
+async function openPhoto(p) {
+  const { o } = p, face = await drawCard(document.createElement('canvas'), await loadImage(p.img), '', 2)
+  if (dlg.open) return
+  open = p
+  if (o) { o.veil = 0; o.node.veil.visible = false }
+  dlg.querySelector('img').src = face.toDataURL()
+  dlg.querySelector('.print').classList.toggle('new', !o)
+  dlg.querySelector('[data-a=keep]').textContent = o ? '放回' : '放进雪地'
+  dlg.querySelector('[data-a=toss]').textContent = o ? '收走' : '丢弃'
+  caption.value = p.text
+  dlg.showModal()
+  // 电脑上可以直接打字；触屏先不弹键盘，点一下空白处再写
+  const first = matchMedia('(hover: hover)').matches ? caption : dlg.querySelector('[data-a=keep]')
+  first.focus()
 }
 dlg.onclick = async e => {
-  const a = e.target === dlg ? 'close' : e.target.dataset.a
+  const a = e.target === dlg ? 'keep' : e.target.dataset.a
   if (a === 'save') {
-    const c = drawCard(document.createElement('canvas'), await loadImage(open.ev.img), dlg.querySelector('input').value.trim(), 5)
-    c.toBlob(b => download(b, '雪迹.png'))
-  } else if (a === 'drop') { const o = open; dlg.close(); world.removeCard(o); dirty = true } else if (a) dlg.close()
+    const c = await drawCard(document.createElement('canvas'), await loadImage(open.img), caption.value.trim(), 5)
+    c.toBlob(b => download(b, 'SnowTrace-photo.png'))
+  } else if (a) { open.toss = a === 'toss'; dlg.close() }
 }
-dlg.querySelector('input').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) dlg.close() }
+caption.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) dlg.close() }
 dlg.onclose = () => {
-  if (world.objs.includes(open)) { open.ev.text = dlg.querySelector('input').value.trim(); open.paint(); dirty = true }
+  const { o, img, toss } = open, text = caption.value.trim()
   open = null
+  if (!o) { if (toss) sound.poof(); else { dropCard(img, text); toast('拖动能挪，拖角能缩放旋转，点开能改字', 3600) } return }
+  if (!world.objs.includes(o)) return
+  if (toss) world.removeCard(o); else { o.ev.text = text; o.paint() }
+  dirty = true
 }
 
 function download(blob, name) {
@@ -322,7 +388,7 @@ function record() {
   rec.onstop = () => {
     rec = null; btn.record.classList.remove('rec'); face('record', '录像', 'record')
     stream.getVideoTracks().forEach(t => t.stop())
-    download(new Blob(chunks, { type }), `雪迹.${type.includes('mp4') ? 'mp4' : 'webm'}`)
+    download(new Blob(chunks, { type }), `SnowTrace.${type.includes('mp4') ? 'mp4' : 'webm'}`)
   }
   rec.start(500); btn.record.classList.add('rec'); face('record', '停止录像', 'record')
 }
@@ -333,7 +399,7 @@ const shown = { y: .4, head: 0, hide: 0 }
 function drawCursor(dt) {
   shown.hide -= dt
   if (shown.placed && !(pointer && Math.hypot(pointer.x - shown.placed.x, pointer.z - shown.placed.z) < .6)) shown.placed = null
-  const free = !shown.placed && pointer && !held && !canvas.className && shown.hide <= 0
+  const free = !shown.placed && pointer && !held && !dlg.open && !canvas.className && shown.hide <= 0
   const at = player.on ? player.at : pen ? { tool, x: pen.x, z: pen.z, down: true } : free ? { tool, x: pointer.x, z: pointer.z } : null
   const id = at && (at.tool === 'twig' ? 'stick' : at.tool)
   for (const [k, c] of Object.entries(cursors)) c.visible = k === id
@@ -403,7 +469,7 @@ async function start() {
     } catch { toast('这封信被雪打湿了，看不清') }
   }
   if (world.load(KEY)) { world.group = Date.now(); return }
-  inscribe('雪迹', () => toast('按住拖动，写点什么', 4000))
+  inscribe('SnowTrace', () => toast('按住拖动，写点什么', 4000))
 }
 start()
 
