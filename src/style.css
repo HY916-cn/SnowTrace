@@ -8,6 +8,9 @@ body { position: fixed; inset: 0 }
 #c.turn { cursor: nwse-resize }
 #c.poke { cursor: pointer }
 
+.repo-link { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left)); padding: 12px 6px; color: var(--ink); font: bold 14px/20px system-ui, sans-serif; text-shadow: 0 0 3px white, 0 0 6px white; text-decoration: none }
+.repo-link:hover { text-decoration: underline; text-underline-offset: 6px }
+
 .bar { position: fixed; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; touch-action: manipulation }
 #tools { bottom: max(12px, env(safe-area-inset-bottom)) }
 #top { top: max(8px, env(safe-area-inset-top)); left: auto; right: 10px; transform: none }
@@ -52,6 +55,7 @@ dialog::backdrop { background: #1d233380 }
 .print input:focus-visible { outline: 0; background: #2b33500d }
 .row { display: flex; width: max-content; margin: 22px auto 0 }
 
+@media (max-width: 360px) { .repo-link { font-size: 12px; padding-inline: 2px } }
 @media (max-width: 760px) {
   :root { --b: min(44px, calc((100vw - 8px) / 8)); --i: 24px }
   .bar { gap: 0 }
